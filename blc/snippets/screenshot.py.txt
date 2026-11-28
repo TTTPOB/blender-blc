@@ -1,0 +1,41 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import bpy
+
+
+def screenshot(max_size):
+    context = bpy.context
+    if bpy.app.background:
+        fail("no_window", "Background Blender has no window; use render instead")
+        return
+    window = context.window or next(iter(context.window_manager.windows), None)
+    if window is None:
+        fail("no_window", "Blender has no window to capture; use render instead")
+        return
+    if max_size is not None and (type(max_size) is not int or max_size < 1):
+        fail("invalid_max_size", "Maximum screenshot size must be a positive integer")
+        return
+
+    with TemporaryDirectory() as temp:
+        path = Path(temp) / "screenshot.png"
+        with context.temp_override(window=window, screen=window.screen):
+            outcome = bpy.ops.screen.screenshot(filepath=str(path))
+        if "CANCELLED" in outcome:
+            fail("screenshot_cancelled", "Blender cancelled the screenshot")
+            return
+        data = path.read_bytes()
+        width, height = png_size(data)
+        if max_size is not None and max(width, height) > max_size:
+            image = bpy.data.images.load(str(path), check_existing=False)
+            try:
+                scale = max_size / max(width, height)
+                image.scale(max(1, round(width * scale)), max(1, round(height * scale)))
+                image.save(filepath=str(path))
+            finally:
+                bpy.data.images.remove(image)
+            data = path.read_bytes()
+        register_image(data)
+
+
+screenshot(_BLC["max_size"])

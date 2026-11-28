@@ -1,0 +1,6 @@
+image_id = _BLC["id"]
+images = stash()
+if image_id not in images:
+    fail("unknown_image", f"No stashed image with id {image_id!r}")
+else:
+    del images[image_id]

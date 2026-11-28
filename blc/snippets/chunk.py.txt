@@ -1,0 +1,10 @@
+import base64
+
+image_id = _BLC["id"]
+images = stash()
+if image_id not in images:
+    fail("unknown_image", f"No stashed image with id {image_id!r}")
+else:
+    offset = _BLC["offset"]
+    chunk = images[image_id][offset:offset + _BLC["size"]]
+    result["data"] = base64.b64encode(chunk).decode("ascii")

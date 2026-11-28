@@ -1,0 +1,14 @@
+import os
+
+import bpy
+
+result.update(
+    version=bpy.app.version_string,
+    version_tuple=list(bpy.app.version),
+    background=bpy.app.background,
+    language=bpy.context.preferences.view.language,
+    online_access=bpy.app.online_access,
+    pid=os.getpid(),
+    is_dirty=bpy.data.is_dirty,
+    filepath=bpy.data.filepath,
+)

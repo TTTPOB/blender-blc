@@ -1,0 +1,126 @@
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import bpy
+
+
+def restore(owner, name, old):
+    if getattr(owner, name) != old:
+        setattr(owner, name, old)
+
+
+def override(stack, owner, name, value):
+    old = getattr(owner, name)
+    if value != old:
+        stack.callback(restore, owner, name, old)
+        setattr(owner, name, value)
+
+
+def restore_frame_and_camera(scene, frame, subframe, camera):
+    if (scene.frame_current, scene.frame_subframe) != (frame, subframe):
+        scene.frame_set(frame, subframe=subframe)
+    restore(scene, "camera", camera)
+
+
+def restore_image_settings(settings, media_type, file_format, color_mode, color_depth):
+    # Media type controls format, which controls color mode and depth.
+    if media_type is not None:
+        restore(settings, "media_type", media_type)
+    restore(settings, "file_format", file_format)
+    restore(settings, "color_mode", color_mode)
+    restore(settings, "color_depth", color_depth)
+
+
+def sample_setting(scene, engine):
+    if engine in {"BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"}:
+        return getattr(scene, "eevee", None), "taa_render_samples"
+    if engine == "CYCLES":
+        return getattr(scene, "cycles", None), "samples"
+    if engine == "BLENDER_WORKBENCH":
+        return scene.display, "render_aa"
+    return None, None
+
+
+def valid_int(owner, name, value):
+    prop = owner.bl_rna.properties[name]
+    return type(value) is int and prop.hard_min <= value <= prop.hard_max
+
+
+def render(camera, frame, resolution, percentage, samples, engine):
+    scene = bpy.context.scene
+    settings = scene.render
+    engines = {
+        "eevee": "BLENDER_EEVEE" if bpy.app.version >= (5, 0, 0) else "BLENDER_EEVEE_NEXT",
+        "cycles": "CYCLES",
+        "workbench": "BLENDER_WORKBENCH",
+    }
+    if engine is not None and engine not in engines:
+        fail("invalid_engine", f"Unknown render engine {engine!r}")
+        return
+    if samples is not None:
+        owner, name = sample_setting(scene, settings.engine if engine is None else engines[engine])
+        if owner is None or not hasattr(owner, name):
+            fail("invalid_samples", "The render engine has no supported sample setting")
+            return
+        if name == "render_aa":
+            if type(samples) is not int or samples not in {1, 5, 8, 11, 16, 32}:
+                fail("invalid_samples", "Workbench samples must be one of 1, 5, 8, 11, 16 or 32")
+                return
+            samples = "OFF" if samples == 1 else str(samples)
+        elif not valid_int(owner, name, samples) or samples < 1:
+            fail("invalid_samples", "Samples must be a positive integer in the engine's supported range")
+            return
+    selected_camera = scene.camera if camera is None else scene.objects.get(camera)
+    if selected_camera is None or selected_camera.type != "CAMERA":
+        fail("invalid_camera", "The scene has no active camera" if camera is None
+             else f"No camera named {camera!r} in the scene")
+        return
+    dimensions = {}
+    if resolution is not None:
+        if not isinstance(resolution, list) or len(resolution) != 2:
+            fail("invalid_resolution", "Resolution must contain a width and height")
+            return
+        dimensions.update(zip(("resolution_x", "resolution_y"), resolution))
+    if percentage is not None:
+        dimensions["resolution_percentage"] = percentage
+    for prop, value in dimensions.items():
+        if not valid_int(settings, prop, value) or value < 1:
+            fail("invalid_resolution", f"{prop} must be a positive integer in Blender's supported range")
+            return
+
+    with TemporaryDirectory() as temp, ExitStack() as stack:
+        path = Path(temp) / "render.png"
+        # Frame changes can update the scene camera via timeline markers.
+        stack.callback(restore_frame_and_camera, scene, scene.frame_current,
+                       scene.frame_subframe, scene.camera)
+        if engine is not None:
+            override(stack, settings, "engine", engines[engine])
+        for prop, value in dimensions.items():
+            override(stack, settings, prop, value)
+        if samples is not None:
+            override(stack, owner, name, samples)
+        if frame is not None and (scene.frame_current, scene.frame_subframe) != (frame, 0.0):
+            scene.frame_set(frame)
+        if camera is not None:
+            scene.camera = selected_camera
+
+        image = settings.image_settings
+        if image.file_format != "PNG":
+            media_type = getattr(image, "media_type", None)
+            stack.callback(restore_image_settings, image, media_type,
+                           image.file_format, image.color_mode, image.color_depth)
+            if media_type is not None and media_type != "IMAGE":
+                image.media_type = "IMAGE"
+            image.file_format = "PNG"
+        override(stack, settings, "use_multiview", False)
+        override(stack, settings, "filepath", str(path))
+        outcome = bpy.ops.render.render("EXEC_DEFAULT", write_still=True)
+        if "CANCELLED" in outcome:
+            fail("render_cancelled", "Blender cancelled the render")
+            return
+        data = path.read_bytes()
+    register_image(data)
+
+
+render(**{key: _BLC[key] for key in ("camera", "frame", "resolution", "percentage", "samples", "engine")})

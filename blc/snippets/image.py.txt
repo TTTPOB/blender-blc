@@ -1,0 +1,37 @@
+import hashlib
+import struct
+import sys
+import uuid
+from types import ModuleType
+
+
+def fail(code, message):
+    result["error"] = {"code": code, "message": message}
+
+
+def stash():
+    name = "_blc_image_stash"
+    if name not in sys.modules:
+        module = ModuleType(name)
+        module.images = {}
+        sys.modules[name] = module
+    return sys.modules[name].images
+
+
+def png_size(data):
+    if data[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR":
+        raise ValueError("Blender did not write a PNG")
+    return struct.unpack_from(">II", data, 16)
+
+
+def register_image(data):
+    width, height = png_size(data)
+    image_id = uuid.uuid4().hex
+    images = stash()
+    images[image_id] = data
+    while len(images) > 3:
+        del images[next(iter(images))]
+    result.update(
+        id=image_id, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+        width=width, height=height,
+    )
