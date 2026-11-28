@@ -109,6 +109,14 @@ def stop(instance: Instance, *, force: bool = False) -> dict:
             raise
         state.clear_started(instance.name)
         raise ConfigError(exc.code, exc.message, stage="stop") from exc
+    except ReplyTimeout as exc:
+        raise ReplyTimeout(
+            "instance_unresponsive",
+            f"{instance.name!r} accepted the exit request but did not answer within {_INFO_TIMEOUT:g} s. "
+            f"It may only be busy and still exit later. If it stays unresponsive, end process {record.pid} "
+            f"on the machine running Blender, then run `blc stop {instance.name}` again to clear the record.",
+            stage="stop", pid=record.pid,
+        ) from exc
     except ReplyError:
         pass  # Exiting Blender closes or resets the connection; the port check confirms it.
     else:

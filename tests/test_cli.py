@@ -62,13 +62,13 @@ def decode_output(out, err, status):
     return payload
 
 
-@pytest.mark.parametrize("method", ["-c", "--file", "--stdin"])
+@pytest.mark.parametrize("method", ["-c", "--code", "--file", "--stdin"])
 def test_exec_utf8_sources(run, configure, fake_blender, tmp_path, monkeypatch, method):
     configure(gui=(fake_blender.port,))
     text = "import sys\r\nresult = {'字': 42}\r\nprint('✓')\r\nprint('note', file=sys.stderr)\r\n"
     result = {"字": 42}
     fake_blender.set_handler(execute_request)
-    if method == "-c":
+    if method in ("-c", "--code"):
         args = [method, text]
     elif method == "--file":
         file = tmp_path / "测试 scene.py"
@@ -219,7 +219,26 @@ def test_fetch_lists_three_latest_and_recovers_json_after_lost_reply(run, config
     assert run("fetch", instance="gui", source="only")["entries"] == entries[1:]
 
 
+def test_exec_error_returns_partial_result_with_user_line_numbers(run, configure, fake_blender):
+    configure(gui=(fake_blender.port,))
+    fake_blender.set_handler(execute_request)
+    source = "result['done'] = [1, 2]\nprint('before')\nraise ValueError('boom')\n"
+    payload = run("exec", "-c", source, status=1, instance="gui", source="only")
+    assert payload["partial_result"] == {"done": [1, 2]}
+    assert payload["stdout"] == "before\n"
+    assert '"<code>", line 3' in payload["message"] and "ValueError: boom" in payload["message"]
+
+
+def test_exec_error_without_result_has_no_partial_result(run, configure, fake_blender):
+    configure(gui=(fake_blender.port,))
+    fake_blender.set_handler(execute_request)
+    payload = run("exec", "-c", "print('x')\nraise ValueError()", status=1, instance="gui", source="only")
+    assert "partial_result" not in payload
+    assert payload["stdout"] == "x\n"
+
+
 def test_exec_blender_error(run, configure, fake_blender, monkeypatch):
+
     configure(bg=(fake_blender.port,))
     monkeypatch.setenv("BLC_INSTANCE", "bg")
     response = {"status": "error", "message": "演算失败", "stdout": "out\n", "stderr": "err\n"}

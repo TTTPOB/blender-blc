@@ -56,16 +56,30 @@ def info(instance: _Endpoint, *, timeout: float) -> dict:
 
 
 def execute_code(instance: _Endpoint, code: str, *, strict_json: bool, timeout: float) -> dict:
-    # A per-call token distinguishes the trailer from ordinary user data.
+    # A per-call token distinguishes blc's own data from ordinary user data.
     marker = uuid.uuid4().hex
-    source = _source("image") + "\n" + _source("exec")
-    trailer = (
-        "\n\nimport builtins as _blc_builtins\n"
-        f"_blc_builtins.exec({source!r}, "
+    finish = _source("image") + "\n" + _source("exec")
+    # Compiling the user's code separately keeps its own line numbers in tracebacks.
+    wrapped = (
+        "import builtins as _blc_builtins\n"
+        "try:\n"
+        f"    _blc_builtins.exec(_blc_builtins.compile({code!r}, '<code>', 'exec'), _blc_builtins.globals())\n"
+        "except Exception:\n"
+        f"    _blc_builtins.exec({_source('partial')!r}, "
+        f"{{'namespace': _blc_builtins.globals(), 'marker': {marker!r}}})\n"
+        "    raise\n"
+        f"_blc_builtins.exec({finish!r}, "
         f"{{'namespace': _blc_builtins.globals(), 'strict_json': {strict_json!r}, 'marker': {marker!r}}})\n"
         "del _blc_builtins\n"
     )
-    reply = execute(instance.host, instance.port, code + trailer, strict_json=strict_json, read_timeout=timeout)
+    try:
+        reply = execute(instance.host, instance.port, wrapped, strict_json=strict_json, read_timeout=timeout)
+    except BlenderError as exc:
+        before, found, partial = exc.details.get("stdout", "").rpartition(f"\n{marker} ")
+        if found:
+            exc.details["stdout"] = before
+            exc.details["partial_result"] = json.loads(partial)
+        raise
     result = reply.result
     if result.get("_blc_chunked") == marker:
         result = _fetch_json(instance, result)

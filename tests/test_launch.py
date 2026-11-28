@@ -9,7 +9,8 @@ import pytest
 
 from blc import launch, state
 from blc.config import Instance
-from blc.errors import BlenderError, ConfigError, ConnectError, LocalError
+from blc.errors import BlenderError, ConfigError, ConnectError, LocalError, ReplyTimeout
+from tests.fake_blender import Response
 
 
 @pytest.fixture(autouse=True)
@@ -219,7 +220,20 @@ def test_stop_keeps_record_if_still_listening(fake_blender, monkeypatch):
     assert state.get_started(instance.name) is not None
 
 
+def test_stop_reports_pid_when_blender_does_not_answer(fake_blender, monkeypatch):
+    instance = _live_instance(fake_blender)
+    _record(instance, pid=101)
+    fake_blender.set_handler(lambda request: Response(delay=5))
+    monkeypatch.setattr(launch, "_INFO_TIMEOUT", 0.2)
+    with pytest.raises(ReplyTimeout) as err:
+        launch.stop(instance)
+    assert err.value.code == "instance_unresponsive"
+    assert err.value.details["pid"] == 101
+    assert state.get_started(instance.name) is not None
+
+
 def test_stop_refuses_changed_endpoint_without_sending(fake_blender):
+
     instance = _live_instance(fake_blender)
     state.record_started(instance.name, 101, instance.launch, instance.host, instance.port + 1)
     with pytest.raises(ConfigError) as err:

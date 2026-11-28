@@ -1,0 +1,11 @@
+import json
+
+# Runs after the user's code raised; print what it had put into ``result``.
+value = namespace.get("result")
+if value:
+    try:
+        encoded = json.dumps(value, default=repr, allow_nan=False)
+    except ValueError:
+        encoded = ""
+    if 0 < len(encoded) <= 32 * 1024:
+        print(f"\n{marker} {encoded}")

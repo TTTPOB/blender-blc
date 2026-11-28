@@ -47,7 +47,7 @@ def _parser() -> output.JsonArgumentParser:
 
     execute = commands.add_parser("exec", help="execute Python in Blender")
     source = execute.add_mutually_exclusive_group(required=True)
-    source.add_argument("-c", dest="code", metavar="CODE")
+    source.add_argument("-c", "--code", dest="code", metavar="CODE")
     source.add_argument("--file", type=Path, metavar="PATH")
     source.add_argument("--stdin", action="store_true")
     execute.add_argument("--strict-json", action="store_true")
