@@ -106,7 +106,7 @@ blc render --camera Camera.001 --frame 24 --samples 64
 - Overrides (`--camera --frame --resolution --percentage --samples --engine`) apply only to this render; Blender restores the overridden settings on completion or failure.
 - In a GUI Blender, `blc render` waits for the PNG while the interface and other requests remain responsive. Avoid changing the scene during the render: edits may affect the image, and overridden settings are reset to their pre-render values.
 - An already-running render returns `render_busy`; Blender does not queue a second one. `blc` does not provide a cancel command. If Blender finishes without writing a PNG, `blc` returns `render_cancelled`. Both errors exit 1.
-- `--engine` accepts `eevee`, `cycles`, `workbench`, or the exact id of any installed engine, including add-on engines; see [Render engines](#render-engines). `--samples` works only for EEVEE, Cycles and Workbench (Workbench takes 1, 5, 8, 11, 16 or 32 anti-aliasing samples).
+- `--engine` accepts `eevee`, `cycles`, `workbench`, or the exact id of any engine registered in that Blender, including engines of enabled add-ons; see [Render engines](#render-engines). An unknown id fails with `invalid_engine`. `--samples` works only for EEVEE, Cycles and Workbench (Workbench takes 1, 5, 8, 11, 16 or 32 anti-aliasing samples); otherwise it fails with `invalid_samples`. Both errors exit 1 without rendering.
 - Default timeout 3600 s. A timeout or disconnect does not cancel a GUI render; Blender still restores the settings and keeps the completed image in its stash. After exit 4, wait for the render to finish and run `blc fetch` on the same instance to find the image. Background Blender renders synchronously and blocks other requests.
 
 ## Render engines
@@ -146,7 +146,7 @@ result["settings"] = {
 EOF
 ```
 
-Some enums are filled at run time and list no values here; assigning an invalid value to them also lists the valid ones. Settings of type `POINTER` are nested groups; inspect them the same way. Before a long render, try the settings on a small one (`--resolution 320x180`, few samples) and time it.
+This lists names, types and defaults; read current values with `getattr(group, name)`. Some enums are filled at run time and list no values here; assigning an invalid value to them also lists the valid ones. Settings of type `POINTER` are nested settings groups or links to data such as a camera or world; inspect groups the same way. Before a long render, try the settings on a small one (`--resolution 320x180`, few samples) and time it.
 
 ## Recover results: `blc fetch`
 

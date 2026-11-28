@@ -5,16 +5,17 @@ Engine id `CYCLES`. Settings live in `bpy.context.scene.cycles` unless noted. Ch
 ## Device
 
 - `scene.cycles.device`: `CPU` or `GPU`. `GPU` renders on a GPU only if the Cycles preferences have a compute backend with a usable device; otherwise use `CPU`.
-- Check what the machine offers without changing anything:
+- Check the selected backend and its devices, without switching the backend or the device selection:
 
   ```python
   prefs = bpy.context.preferences.addons["cycles"].preferences
-  prefs.refresh_devices()
-  result["backend"] = prefs.compute_device_type          # NONE, CUDA, OPTIX, HIP, ONEAPI (METAL on macOS)
-  result["devices"] = [(d.name, d.type, d.use) for d in prefs.devices]
+  backend = prefs.compute_device_type                    # NONE, CUDA, OPTIX, HIP, ONEAPI (METAL on macOS)
+  result["backend"] = backend
+  if backend != "NONE":
+      result["devices"] = [(d.name, d.type, d.use) for d in prefs.get_devices_for_type(backend)]
   ```
 
-  A backend can be set even when no matching GPU exists. Only non-CPU entries in `prefs.devices` show real GPUs. Changing `compute_device_type` or `d.use` changes the user's preferences; ask first.
+  `GPU` rendering needs a non-`CPU` device with `use` True. With backend `NONE`, Cycles renders on the CPU only. A backend can be set even when no matching GPU exists. Changing `compute_device_type` or `d.use` changes the user's preferences; ask first.
 
 ## Sampling and time
 
@@ -41,11 +42,11 @@ Engine id `CYCLES`. Settings live in `bpy.context.scene.cycles` unless noted. Ch
 
 | Setting | Default | Notes |
 |---|---|---|
-| `max_bounces` | 12 | Caps all of the below |
+| `max_bounces` | 12 | Caps the diffuse, glossy, transmission and volume bounces below |
 | `diffuse_bounces`, `glossy_bounces` | 4, 4 | |
 | `transmission_bounces` | 12 | Glass and refraction |
 | `volume_bounces` | 0 | Raise to 1–2 for scattering inside volumes (smoke, milky or jade-like materials) |
-| `transparent_max_bounces` | 8 | Many stacked transparent surfaces turn black once exceeded |
+| `transparent_max_bounces` | 8 | Counted separately from `max_bounces`; many stacked transparent surfaces turn black once exceeded |
 | `caustics_reflective`, `caustics_refractive` | True, True | |
 | `blur_glossy` | 1.0 | "Filter Glossy", 0–10; there is no `filter_glossy` |
 | `sample_clamp_direct`, `sample_clamp_indirect` | 0, 10 | Lower values remove fireflies, 0 = off |
@@ -59,11 +60,11 @@ Sharp caustics from refractive objects onto diffuse surfaces need three flags:
 - `obj.cycles.is_caustics_caster` on the refractive objects
 - `obj.cycles.is_caustics_receiver` on the surfaces that receive them
 
-Receivers must be diffuse surfaces; glass objects and volumes don't receive them. On complex refractive meshes, especially with a volume inside, the solver can fail and make the scene darker than without it. Compare against a render with the flags off.
+The solver is an approximation with limits. In one test with glass objects filled with a dense volume, turning it on made the image darker. Compare renders with the flags on and off.
 
 ## Other
 
 - `seed`, `use_animated_seed`: noise pattern, and whether it changes per frame.
-- `scene.render.film_transparent`: transparent background; `film_transparent_glass` also makes glass see-through to it.
+- `scene.render.film_transparent`: transparent background. `scene.cycles.film_transparent_glass` also makes glass see-through to it, for glass smoother than `scene.cycles.film_transparent_roughness`.
 - `scene.render.use_persistent_data`: keeps scene data between renders, faster for repeated renders.
 - Motion blur: `scene.render.use_motion_blur`, `scene.render.motion_blur_shutter`.

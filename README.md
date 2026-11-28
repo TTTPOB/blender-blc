@@ -84,7 +84,7 @@ Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only con
 | `blc config path` | Print the configuration file path |
 | `blc exec -c CODE` (`--code`) / `--file PATH` / `--stdin` | Run Python in Blender; assign return data into `result` |
 | `blc see [--max-size N] [-o PATH]` | Screenshot of the whole Blender window (GUI only) |
-| `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards; `--engine` takes `eevee`, `cycles`, `workbench` or any installed engine id |
+| `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards; `--engine` takes `eevee`, `cycles`, `workbench` or the id of any engine registered in that Blender |
 | `blc fetch` / `blc fetch ID [-o PATH]` | List pending results in Blender's stash, or retrieve one |
 | `blc start NAME` | Run the instance's `launch` command and wait until it answers |
 | `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes; if the exit request times out, reports the pid recorded at start |

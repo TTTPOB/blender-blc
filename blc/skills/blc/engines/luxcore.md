@@ -4,19 +4,18 @@ Engine id `LUXCORE`, from the BlendLuxCore add-on (not bundled with Blender). Se
 
 ## Two things to set before every render
 
-1. **A halt condition.** `halt.enable` is False by default, and LuxCore then renders until stopped: `blc render` waits until it times out. `blc render --samples` does not work for LuxCore; set the condition with `exec`:
+1. **A halt condition.** LuxCore uses `scene.luxcore.halt`, unless the view layer being rendered has its own `view_layer.luxcore.halt.enable` set; then that view layer's conditions apply. Both have `enable` False by default. Without an enabled condition, a still image with one view layer renders until stopped, so `blc render` waits until it times out; with several enabled view layers or an animation, the render fails with "Missing halt condition". `blc render --samples` does not work for LuxCore; set the condition with `exec`:
 
    ```python
    halt = bpy.context.scene.luxcore.halt
    halt.enable = True
-   halt.use_samples, halt.samples = True, 64      # samples per pixel, at least 2
-   # or: halt.use_time, halt.time = True, 120     # seconds
-   # or: halt.use_noise_thresh = True             # see below
+   halt.use_samples, halt.samples = True, 64   # use_samples is on by default (32 samples)
+   halt.use_time, halt.time = True, 120        # optional second limit, in seconds
    ```
 
-   With several conditions on, the first one reached stops the render.
+   With several conditions on, the first one reached stops the render. `halt.use_noise_thresh` adds a noise limit (see below).
 
-2. **Materials.** LuxCore uses its own material node trees. A material built with Blender's nodes (Principled BSDF and so on) renders as a grey fallback, with only a `Missing node tree` warning in the log, unless `material.luxcore.use_cycles_nodes = True`. `bpy.ops.luxcore.use_cycles_nodes_everywhere()` sets it on every material. This translates only a limited set of nodes when rendering; it does not create LuxCore node trees. Check the render against what you expect.
+2. **Materials.** LuxCore uses its own material node trees. A material with no LuxCore node tree renders as a grey fallback, with only a `Missing node tree` warning in the log, unless `material.luxcore.use_cycles_nodes` is True; then its Blender nodes (Principled BSDF and so on) are translated when rendering. Set the flag on the materials you need; `bpy.ops.luxcore.use_cycles_nodes_everywhere()` sets it on every material that has a node tree. Materials linked from a library without a LuxCore tree use their Blender nodes automatically. Only a limited set of nodes is translated, and no LuxCore node tree is created. Check the render against what you expect.
 
 ## Engine and device: `scene.luxcore.config`
 
@@ -24,9 +23,10 @@ Engine id `LUXCORE`, from the BlendLuxCore add-on (not bundled with Blender). Se
 |---|---|---|
 | `engine` | `PATH` | `PATH`, `BIDIR`. Bidirectional handles caustics better but always renders on the CPU |
 | `device` | `CPU` | `CPU`, `OCL`. `OCL` means GPU, also when the add-on uses its CUDA backend |
-| `sampler` | `SOBOL` | `SOBOL`, `METROPOLIS`, `RANDOM` |
+| `sampler` | `SOBOL` | `SOBOL`, `METROPOLIS`, `RANDOM`; used on the CPU |
+| `sampler_gpu` | `SOBOL` | `SOBOL`, `RANDOM`; used instead of `sampler` for PATH on the GPU |
 | `light_strategy` | `LOG_POWER` | `LOG_POWER`, `POWER`, `UNIFORM` |
-| `use_tiles` | False | Tiled path tracing (PATH only) |
+| `use_tiles` | False | Tiled path tracing (PATH only), with its own sampler; `sampler` is ignored |
 | `seed`, `use_animated_seed` | 1, False | |
 | `bidir_path_maxdepth`, `bidir_light_maxdepth` | 10, 10 | BIDIR path lengths |
 
@@ -51,7 +51,7 @@ GPU devices: the add-on preference `gpu_backend` (`OPENCL` or `CUDA`) picks the 
 - `config.photongi`: photon cache for indirect light and caustics. `enabled` (False), `indirect_enabled` (True), `caustic_enabled` (False), `photon_maxcount` (20, in millions), `photon_maxdepth` (8).
 - `config.envlight_cache`: `enabled` (False), `quality` (0.5). Also needs `scene.world.luxcore.use_envlight_cache` and, for lights, `light.luxcore.use_envlight_cache` on the light data; both are True by default.
 - `config.dls_cache`: direct light sampling cache; when `enabled`, it replaces `config.light_strategy` in final renders.
-- Each cache has `save_or_overwrite` and `file_path`. Use an absolute path in Blender's own path syntax; `//` relative paths are not accepted.
+- Each cache has `save_or_overwrite` and `file_path`. Prefer an absolute path in Blender's own path syntax, especially when overwriting an existing cache file.
 
 The settings were checked; how much the caches help was not measured.
 
@@ -61,7 +61,7 @@ The settings were checked; how much the caches help was not measured.
 |---|---|---|
 | `enabled` | False | |
 | `type` | `OIDN` | `OIDN`, `BCD` |
-| `filter_spikes` | False | Removes fireflies before denoising |
+| `filter_spikes` | False | Suppresses fireflies; BCD only, no effect with OIDN |
 | `max_memory_MB` | 6000 | OIDN memory limit |
 
 ## Other operators

@@ -20,9 +20,9 @@ Enum values that look like numbers are strings: `scene.eevee.volumetric_tile_siz
 | `use_raytracing` | False | Ray-traced reflections and refraction |
 | `ray_tracing_method` | `SCREEN` | `PROBE`, `SCREEN` |
 | `ray_tracing_options.resolution_scale` | `"2"` | `"1"`, `"2"`, `"4"`, `"8"`, `"16"`; lower = sharper and slower |
-| `ray_tracing_options.trace_max_roughness` | 0.5 | Rougher surfaces fall back to light probes |
+| `ray_tracing_options.trace_max_roughness` | 0.5 | Rougher surfaces are not ray traced; they use the fast GI approximation if `use_fast_gi` is on, light probes otherwise |
 | `ray_tracing_options.use_denoise` | True | |
-| `use_fast_gi` | | Fast global illumination; replaces the old `use_gtao` |
+| `use_fast_gi` | | Fast GI approximation for the surfaces above `trace_max_roughness`. There is no `use_gtao` in 5.x; ambient occlusion only is a `fast_gi_method` option |
 | `fast_gi_method` | `GLOBAL_ILLUMINATION` | `AMBIENT_OCCLUSION_ONLY`, `GLOBAL_ILLUMINATION` |
 | `fast_gi_resolution` | `"2"` | `"1"`…`"16"` |
 | `fast_gi_ray_count`, `fast_gi_step_count` | 2, 8 | |
@@ -57,8 +57,8 @@ On a `bpy.types.Material`:
 
 | Setting | Default | Values / notes |
 |---|---|---|
-| `surface_render_method` | `DITHERED` | `DITHERED`, `BLENDED` (sorted transparency). Replaces `blend_method` |
+| `surface_render_method` | `DITHERED` | `DITHERED`, `BLENDED` (sorted transparency, no ray tracing). Use it instead of the deprecated `blend_method` |
 | `use_transparency_overlap` | True | |
 | `use_transparent_shadow` | True | |
-| `use_raytrace_refraction` | False | Needs `scene.eevee.use_raytracing` |
+| `use_raytrace_refraction` | False | Needs `scene.eevee.use_raytracing` and `surface_render_method = "DITHERED"` |
 | `thickness_mode` | `SPHERE` | `SPHERE`, `SLAB` |
