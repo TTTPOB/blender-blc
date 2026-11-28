@@ -1,0 +1,12 @@
+# 架构决策记录
+
+文件名 `YYYY-MM-DD-<slug>.md`，日期为决定被接受的日期，不编号。已接受的 ADR 不改写；改变决定时新增一篇，并把旧的标为“已被 … 取代”。
+
+| 日期 | 决定 |
+|---|---|
+| 2026-11-28 | [直连官方 add-on 的 socket，不经过 MCP，不做宿主插件](2026-11-28-direct-addon-socket.md) |
+| 2026-11-28 | [客户端优先、零运行时依赖、平台无关](2026-11-28-client-first-zero-deps.md) |
+| 2026-11-28 | [数据经 socket 回传，图片分块取回，不向 Blender 传宿主路径](2026-11-28-data-over-socket.md) |
+| 2026-11-28 | [按会话选择实例，不设全局默认；隐式 `local` 的边界](2026-11-28-per-session-instance.md) |
+| 2026-11-28 | [跨机器只走 SSH 端口转发，blc 不做认证](2026-11-28-ssh-forwarding-only.md) |
+| 2026-11-28 | [输出、退出码与超时契约；结果未知时不重试](2026-11-28-output-exit-timeout-contract.md) |
