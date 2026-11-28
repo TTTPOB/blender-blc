@@ -63,7 +63,7 @@ def _parser() -> output.JsonArgumentParser:
     render.add_argument("--resolution", type=_resolution, metavar="WxH")
     render.add_argument("--percentage", type=int, metavar="N")
     render.add_argument("--samples", type=int, metavar="N")
-    render.add_argument("--engine", choices=("eevee", "cycles", "workbench"))
+    render.add_argument("--engine", metavar="ENGINE")
     render.add_argument("-o", dest="out", type=Path, metavar="PATH")
     render.add_argument("--timeout", type=_timeout, default=3600.0, metavar="SECONDS")
 

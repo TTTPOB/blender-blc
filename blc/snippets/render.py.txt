@@ -99,13 +99,21 @@ def render(camera, frame, resolution, percentage, samples, engine):
         "cycles": "CYCLES",
         "workbench": "BLENDER_WORKBENCH",
     }
-    if engine is not None and engine not in engines:
-        fail("invalid_engine", f"Unknown render engine {engine!r}")
-        return
+    if engine is not None:
+        # Short aliases for the bundled engines; any other id is checked by Blender itself.
+        engine = engines.get(engine, engine)
+        current = settings.engine
+        try:
+            settings.engine = engine
+        except TypeError as exc:
+            fail("invalid_engine", f"Unknown render engine {engine!r}: {exc}")
+            return
+        settings.engine = current
     if samples is not None:
-        owner, name = sample_setting(scene, settings.engine if engine is None else engines[engine])
+        owner, name = sample_setting(scene, settings.engine if engine is None else engine)
         if owner is None or not hasattr(owner, name):
-            fail("invalid_samples", "The render engine has no supported sample setting")
+            fail("invalid_samples", "--samples supports EEVEE, Cycles and Workbench; "
+                 "set this engine's sampling with blc exec")
             return
         if name == "render_aa":
             if type(samples) is not int or samples not in {1, 5, 8, 11, 16, 32}:
@@ -139,7 +147,7 @@ def render(camera, frame, resolution, percentage, samples, engine):
         stack.callback(restore_frame_and_camera, scene, scene.frame_current,
                        scene.frame_subframe, scene.camera)
         if engine is not None:
-            override(stack, settings, "engine", engines[engine])
+            override(stack, settings, "engine", engine)
         for prop, value in dimensions.items():
             override(stack, settings, prop, value)
         if samples is not None:

@@ -457,6 +457,8 @@ def test_config_path_and_setup_ignore_invalid_config(run, cli_env, tmp_path):
     ("render", ["--camera", "Cam", "--resolution", "640x360", "--frame", "24", "--percentage", "50",
                 "--samples", "8", "--engine", "cycles"], "render",
      {"camera": "Cam", "resolution": (640, 360), "frame": 24, "percentage": 50, "samples": 8, "engine": "cycles"}),
+    ("render", ["--engine", "LUXCORE"], "render",
+     {"camera": None, "resolution": None, "frame": None, "percentage": None, "samples": None, "engine": "LUXCORE"}),
 ])
 def test_image_command_wiring(run, configure, monkeypatch, tmp_path, command, options, function, kwargs):
     configure(gui=(4321,))
