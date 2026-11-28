@@ -10,3 +10,4 @@
 | 2026-11-28 | [按会话选择实例，不设全局默认；隐式 `local` 的边界](2026-11-28-per-session-instance.md) |
 | 2026-11-28 | [跨机器只走 SSH 端口转发，blc 不做认证](2026-11-28-ssh-forwarding-only.md) |
 | 2026-11-28 | [输出、退出码与超时契约；结果未知时不重试](2026-11-28-output-exit-timeout-contract.md) |
+| 2026-11-28 | [实例启停由配置里的 `launch` 命令驱动](2026-11-28-launch-driven-start-stop.md) |
