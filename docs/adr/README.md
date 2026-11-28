@@ -12,3 +12,4 @@
 | 2026-11-28 | [输出、退出码与超时契约；结果未知时不重试](2026-11-28-output-exit-timeout-contract.md) |
 | 2026-11-28 | [实例启停由配置里的 `launch` 命令驱动](2026-11-28-launch-driven-start-stop.md) |
 | 2026-11-28 | [GUI 实例上的渲染不阻塞界面](2026-11-28-gui-render-non-blocking.md) |
+| 2026-11-28 | [`exec` 的大结果也分块取回](2026-11-28-chunked-exec-results.md) |
