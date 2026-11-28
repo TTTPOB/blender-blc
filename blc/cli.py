@@ -7,7 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from blc import __version__, blender, launch, output, paths, selection, skill, state, transport
+from blc import __version__, blender, launch, output, paths, selection, skill, state
 from blc.config import Config, Instance, load_config
 from blc.errors import BlcError, ConfigError, ConnectError, LocalError, ReplyTimeout
 
@@ -66,6 +66,10 @@ def _parser() -> output.JsonArgumentParser:
     render.add_argument("--engine", choices=("eevee", "cycles", "workbench"))
     render.add_argument("-o", dest="out", type=Path, metavar="PATH")
     render.add_argument("--timeout", type=_timeout, default=3600.0, metavar="SECONDS")
+
+    fetch = commands.add_parser("fetch", help="list or recover pending Blender results")
+    fetch.add_argument("id", nargs="?", metavar="ID")
+    fetch.add_argument("-o", dest="out", type=Path, metavar="PATH")
 
     start = commands.add_parser("start", help="start a configured Blender instance")
     start.add_argument("name", metavar="NAME")
@@ -193,11 +197,9 @@ def _launch(args: argparse.Namespace, config: Config) -> dict:
 
 def _act(args: argparse.Namespace, instance: Instance) -> dict:
     if args.command == "exec":
-        reply = transport.execute(
-            instance.host, instance.port, _read_code(args),
-            strict_json=args.strict_json, read_timeout=args.timeout,
-        )
-        return {"result": reply.result, "stdout": reply.stdout, "stderr": reply.stderr}
+        return blender.execute_code(instance, _read_code(args), strict_json=args.strict_json, timeout=args.timeout)
+    if args.command == "fetch":
+        return blender.fetch(instance, args.id, out=args.out)
     if args.command == "see":
         return blender.screenshot(instance, max_size=args.max_size, out=args.out, timeout=args.timeout)
     return blender.render(

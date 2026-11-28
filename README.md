@@ -79,12 +79,13 @@ Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only con
 | Command | What it does |
 |---|---|
 | `blc doctor` | Step-by-step check: config, selection, connection, reply, Blender version, GUI/background, UI language, online access |
-| `blc instances` | List configured instances and probe them in parallel (`ok` / `unreachable` / `no_reply`) |
+| `blc instances` | List configured instances and probe them in parallel (`ok` / `unreachable` / `no_reply`); `started` means blc has a local launch record, not that Blender is alive |
 | `blc use NAME` | Select an instance for the current session |
 | `blc config path` | Print the configuration file path |
 | `blc exec -c CODE` / `--file PATH` / `--stdin` | Run Python in Blender; assign return data into `result` |
 | `blc see [--max-size N] [-o PATH]` | Screenshot of the whole Blender window (GUI only) |
 | `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards |
+| `blc fetch` / `blc fetch ID [-o PATH]` | List pending results in Blender's stash, or retrieve one |
 | `blc start NAME` | Run the instance's `launch` command and wait until it answers |
 | `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes |
 | `blc setup skill TARGET` | Install the bundled agent skill |
@@ -94,6 +95,12 @@ blc exec -c 'import bpy; result["objects"] = [o.name for o in bpy.data.objects]'
 # {"instance": "local", "instance_source": "implicit", "result": {"objects": ["Camera", "Cube", "Light"]}, "stdout": "", "stderr": ""}
 ```
 
+### Recover a result
+
+If an operation reports `fetch_failed`, use the returned `id` with `blc fetch ID` on the same instance rather than rerunning it. If a GUI render times out before returning an ID, wait for Blender to finish rendering, then run `blc fetch` to list pending results, newest first. Each entry includes `created_at` (Unix seconds) and its SHA-256.
+
+Use `-o PATH` to choose where to save an image. A recovered exec result has the usual `result`, `stdout` and `stderr` fields, but the streams are empty: only `result` was stashed. Blender keeps at most three pending entries, and blc drops an entry after a successful fetch.
+
 ### Output and exit codes
 
 Success: one JSON line on stdout, exit 0. Failure: stdout empty, one JSON line on stderr with `code`, `stage`, `message`, and Blender's `stdout`/`stderr` when present.
@@ -101,12 +108,12 @@ Success: one JSON line on stdout, exit 0. Failure: stdout empty, one JSON line o
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | Blender replied `status: error` |
+| 1 | Blender reported an error, including refusals such as `render_busy` or `unsaved_changes` |
 | 2 | usage error |
 | 3 | could not connect before sending (nothing ran) |
 | 4 | timed out after connecting — **outcome unknown** |
 | 5 | configuration, session, or instance selection error |
-| 6 | reply missing, truncated or malformed — **outcome unknown** |
+| 6 | reply missing, truncated or malformed — **outcome unknown**; `fetch_failed` means Blender **produced the result**, so recover it with `blc fetch ID` |
 | 7 | local input/output, disk, or install error |
 | 130 | interrupted |
 
@@ -128,7 +135,7 @@ Checked by hand on 2026-11-28 against Blender 5.2.1 LTS (Windows, add-on v1.0.0,
 
 - Rendering blocks other requests on background instances. In the GUI, other requests can run while `blc render` waits, but scene edits may affect the image. Blender restores overridden settings even if the client disconnects, and rejects a second render with `render_busy` (exit 1).
 - `stop` relies on `bpy.data.is_dirty`, which only reflects undo-tracked changes; script edits through `bpy.data` usually don't count.
-- Large `exec` scripts may not get through to a GUI Blender (the add-on reads requests slowly and times them out); large `exec` results are not chunked.
+- Large `exec` scripts may not get through to a GUI Blender (the add-on reads requests slowly and times them out). Large `exec` results are fetched in chunks, except deferred results from `check_is_finished`. Captured `stdout` and `stderr` still travel in a single reply, so large print output can truncate it.
 - A script using `check_is_finished` on a background instance runs, then fails; the work it already did is not undone.
 - The `eevee` engine mapping for Blender 4.2–4.x follows the documented identifier but has not been run on 4.x.
 

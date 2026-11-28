@@ -1,7 +1,5 @@
-import ast
-import base64
 import hashlib
-import json
+import struct
 from pathlib import Path
 from threading import Event
 
@@ -9,12 +7,7 @@ import pytest
 
 from blc import blender
 from blc.errors import BlenderError, ReplyError
-
-
-def _params(request):
-    # Read the loader's assignment without evaluating Blender code.
-    assignment = next(node for node in ast.parse(request["code"]).body if isinstance(node, ast.Assign))
-    return json.loads(ast.literal_eval(assignment.value.args[0]))
+from tests.fake_blender import execute_request, snippet_params as _params
 
 
 def _ok(**result):
@@ -22,8 +15,8 @@ def _ok(**result):
 
 
 @pytest.fixture
-def image_server(fake_blender, monkeypatch):
-    payload = bytes(range(256))
+def image_server(snippet_server, monkeypatch):
+    payload = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", 31, 17) + bytes(range(256))
     monkeypatch.setattr(blender, "_CHUNK_SIZE", 100)
 
     def install(*, checksum=None, close_on=None, drop=None):
@@ -32,19 +25,19 @@ def image_server(fake_blender, monkeypatch):
         def handler(request):
             params = _params(request)
             if params["op"] in ("screenshot", "render"):
-                return _ok(id="test-image", size=len(payload), width=31, height=17,
-                           sha256=hashlib.sha256(payload if checksum is None else checksum).hexdigest())
+                reply = execute_request(request, code=blender._source("image") + f"\nregister_image({payload!r})")
+                if checksum is not None:
+                    reply["result"]["sha256"] = hashlib.sha256(checksum).hexdigest()
+                return reply
             if params["op"] == "chunk":
-                assert params["id"] == "test-image"
-                offset = params["offset"]
-                offsets.append(offset)
+                offsets.append(params["offset"])
                 if len(offsets) == close_on:
                     return None
-                raw = payload[offset:offset + params["size"]]
-                return _ok(data=base64.b64encode(raw).decode())
-            return _ok() if drop is None else drop()
+            if params["op"] == "drop" and drop is not None and drop() is None:
+                return None
+            return execute_request(request)
 
-        fake_blender.set_handler(handler)
+        snippet_server.set_handler(handler)
         return payload
 
     return install
@@ -85,7 +78,7 @@ def test_checksum_mismatch_keeps_existing_file_and_stash(fake_blender, image_ser
     with pytest.raises(ReplyError) as exc:
         blender.screenshot(fake_blender, out=target, timeout=2)
 
-    assert exc.value.code == "image_checksum_mismatch"
+    assert (exc.value.code, exc.value.details["cause_code"]) == ("fetch_failed", "checksum_mismatch")
     assert target.read_bytes() == original
     assert list(tmp_path.iterdir()) == [target]
     assert all(_params(req)["op"] != "drop" for req in fake_blender.requests)
@@ -126,7 +119,7 @@ def test_connection_closed_mid_fetch_keeps_existing_file_and_stash(
     with pytest.raises(ReplyError) as exc:
         blender.screenshot(fake_blender, out=target, timeout=2)
 
-    assert exc.value.code == "reply_truncated"
+    assert (exc.value.code, exc.value.details["cause_code"]) == ("fetch_failed", "reply_truncated")
     assert target.read_bytes() == original
     assert list(tmp_path.iterdir()) == [target]
     assert [_params(req)["op"] for req in fake_blender.requests] == ["screenshot", "chunk", "chunk", "chunk"]

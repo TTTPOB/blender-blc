@@ -1,3 +1,5 @@
+import socket
+
 import pytest
 
 from blc.errors import BlenderError, ConnectError, ReplyError, ReplyTimeout
@@ -97,6 +99,23 @@ def test_no_reply_times_out_without_resending(fake_blender):
     assert exc.value.exit_code == 4
     assert exc.value.stage == "receive"
     assert len(fake_blender.requests) == 1
+
+
+def test_send_timeout_reports_unknown_outcome_without_resending(fake_blender, monkeypatch):
+    sends = []
+
+    def blocked_send(sock, data):
+        sends.append(data)
+        raise TimeoutError
+
+    # Force sendall to time out after a real connection without relying on OS buffer sizes.
+    monkeypatch.setattr(socket.socket, "sendall", blocked_send)
+    with pytest.raises(ReplyTimeout) as exc:
+        run(fake_blender)
+
+    assert (exc.value.exit_code, exc.value.code, exc.value.stage) == (4, "send_timeout", "send")
+    assert len(sends) == 1
+    assert not fake_blender.requests
 
 
 def test_reply_deadline_is_not_renewed_per_chunk(fake_blender):

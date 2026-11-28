@@ -3,7 +3,7 @@
 Stable error codes:
 - Connect: dns, connect_refused, connect_timeout, connect_failed.
 - Send: send_timeout, send_failed.
-- Receive: reply_timeout, reply_truncated, reply_malformed, receive_failed.
+- Receive: reply_timeout, reply_truncated, reply_malformed, reply_non_finite, receive_failed.
 - Blender: blender_error.
 """
 
@@ -103,7 +103,7 @@ def _receive(sock: socket.socket, deadline: float) -> bytearray:
         ) from exc
 
 
-def _reject_non_finite(name: str) -> None:
+def reject_non_finite(name: str) -> None:
     raise ReplyError(
         "reply_non_finite",
         f"Blender's reply contains {name}, which JSON cannot carry; the code did run. "
@@ -114,7 +114,7 @@ def _reject_non_finite(name: str) -> None:
 
 def _parse_reply(payload: bytearray) -> Reply:
     try:
-        reply = json.loads(payload.decode("utf-8"), parse_constant=_reject_non_finite)
+        reply = json.loads(payload.decode("utf-8"), parse_constant=reject_non_finite)
     except ValueError as exc:
         raise _malformed("expected UTF-8 JSON") from exc
 

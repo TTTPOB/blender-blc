@@ -1,6 +1,7 @@
 import hashlib
 import struct
 import sys
+import time
 import uuid
 from types import ModuleType
 
@@ -10,17 +11,35 @@ def fail(code, message):
 
 
 def stash_module():
-    name = "_blc_image_stash"
+    name = "_blc_result_stash"
     if name not in sys.modules:
         module = ModuleType(name)
-        module.images = {}
+        module.entries = {}
         module.render_pending = False
         sys.modules[name] = module
     return sys.modules[name]
 
 
 def stash():
-    return stash_module().images
+    return stash_module().entries
+
+
+def register(data, kind, **fields):
+    entry_id = uuid.uuid4().hex
+    entries = stash()
+    metadata = dict(
+        id=entry_id, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+        kind=kind, created_at=time.time(), **fields,
+    )
+    entries[entry_id] = data, metadata
+    while len(entries) > 3:
+        del entries[next(iter(entries))]
+    return metadata
+
+
+def unknown_entry(entry_id):
+    fail("unknown_image", f"No stashed result with id {entry_id!r}. "
+         "Blender keeps only its 3 most recent pending results; use blc fetch to list them.")
 
 
 def png_size(data):
@@ -31,12 +50,4 @@ def png_size(data):
 
 def register_image(data):
     width, height = png_size(data)
-    image_id = uuid.uuid4().hex
-    images = stash()
-    images[image_id] = data
-    while len(images) > 3:
-        del images[next(iter(images))]
-    result.update(
-        id=image_id, size=len(data), sha256=hashlib.sha256(data).hexdigest(),
-        width=width, height=height,
-    )
+    result.update(register(data, "image", width=width, height=height))

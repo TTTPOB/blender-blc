@@ -1,4 +1,4 @@
-"""Run bundled Blender operations and fetch images to the client filesystem."""
+"""Run Blender operations and recover their stashed results."""
 
 import base64
 import hashlib
@@ -12,9 +12,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Protocol
 
-from blc.errors import BlcError, BlenderError, LocalError, ReplyError
+from blc.errors import BlcError, BlenderError, ConnectError, LocalError, ReplyError, ReplyTimeout, UsageError
 from blc.paths import cache_dir
-from blc.transport import execute
+from blc.transport import execute, reject_non_finite
 
 # A 40 KiB chunk encodes to about 54 KiB, below the GUI's measured 64 KiB buffer.
 _CHUNK_SIZE = 40 * 1024
@@ -32,15 +32,14 @@ class _Endpoint(Protocol):
 
 
 @cache
-def _source(operation: str) -> str:
-    snippets = files("blc").joinpath("snippets")
-    names = (operation,) if operation == "info" else ("image", operation)
-    return "\n".join(snippets.joinpath(f"{name}.py.txt").read_text(encoding="utf-8") for name in names)
+def _source(name: str) -> str:
+    return files("blc").joinpath("snippets", f"{name}.py.txt").read_text(encoding="utf-8")
 
 
 def _run(instance: _Endpoint, operation: str, timeout: float, **params) -> dict:
     encoded = json.dumps({"op": operation, **params})
-    code = f"import json\n_BLC = json.loads({encoded!r})\n" + _source(operation)
+    common = "" if operation == "info" else _source("image") + "\n"
+    code = f"import json\n_BLC = json.loads({encoded!r})\n" + common + _source(operation)
     reply = execute(instance.host, instance.port, code, strict_json=True, read_timeout=timeout)
     result = reply.result
     if "error" in result:
@@ -54,6 +53,36 @@ def _run(instance: _Endpoint, operation: str, timeout: float, **params) -> dict:
 
 def info(instance: _Endpoint, *, timeout: float) -> dict:
     return _run(instance, "info", timeout)
+
+
+def execute_code(instance: _Endpoint, code: str, *, strict_json: bool, timeout: float) -> dict:
+    # A per-call token distinguishes the trailer from ordinary user data.
+    marker = uuid.uuid4().hex
+    source = _source("image") + "\n" + _source("exec")
+    trailer = (
+        "\n\nimport builtins as _blc_builtins\n"
+        f"_blc_builtins.exec({source!r}, "
+        f"{{'namespace': _blc_builtins.globals(), 'strict_json': {strict_json!r}, 'marker': {marker!r}}})\n"
+        "del _blc_builtins\n"
+    )
+    reply = execute(instance.host, instance.port, code + trailer, strict_json=strict_json, read_timeout=timeout)
+    result = reply.result
+    if result.get("_blc_chunked") == marker:
+        result = _fetch_json(instance, result)
+    return {"result": result, "stdout": reply.stdout, "stderr": reply.stderr}
+
+
+def fetch(instance: _Endpoint, entry_id: str | None = None, *, out: Path | None = None) -> dict:
+    if entry_id is None and out is not None:
+        raise UsageError("fetch_id_required", "Pass a stash ID with -o", stage="arguments")
+    metadata = _run(instance, "metadata", _CHUNK_TIMEOUT, id=entry_id)
+    if entry_id is None:
+        return metadata
+    if metadata["kind"] == "image":
+        return _fetch_image(instance, metadata, out)
+    if out is not None:
+        raise UsageError("fetch_not_image", "-o is only supported for stashed images", stage="arguments")
+    return {"result": _fetch_json(instance, metadata), "stdout": "", "stderr": ""}
 
 
 def screenshot(
@@ -74,15 +103,53 @@ def render(
     return _fetch_image(instance, metadata, out)
 
 
-def _fetch_image(instance: _Endpoint, metadata: dict, out: Path | None) -> dict:
-    image_id, expected_hash = metadata["id"], metadata["sha256"]
-    size, width, height = metadata["size"], metadata["width"], metadata["height"]
+def _fetch_bytes(instance: _Endpoint, metadata: dict) -> bytearray:
+    entry_id, size = metadata["id"], metadata["size"]
 
     def fetch_chunk(offset: int) -> bytes:
         length = min(_CHUNK_SIZE, size - offset)
-        reply = _run(instance, "chunk", _CHUNK_TIMEOUT, id=image_id, offset=offset, size=length)
+        reply = _run(instance, "chunk", _CHUNK_TIMEOUT, id=entry_id, offset=offset, size=length)
         return base64.b64decode(reply["data"])
 
+    data = bytearray()
+    try:
+        with ThreadPoolExecutor(max_workers=_FETCH_WORKERS) as pool:
+            # One GUI timer tick can service several ready connections.
+            batch_size = _CHUNK_SIZE * _FETCH_WORKERS
+            for start in range(0, size, batch_size):
+                offsets = range(start, min(size, start + batch_size), _CHUNK_SIZE)
+                for chunk in pool.map(fetch_chunk, offsets):
+                    data.extend(chunk)
+        if hashlib.sha256(data).hexdigest() != metadata["sha256"]:
+            raise ReplyError("checksum_mismatch", "Result SHA-256 verification failed", stage="fetch")
+    except (ConnectError, ReplyTimeout, ReplyError, BlenderError) as exc:
+        details = {key: metadata[key] for key in ("id", "size", "sha256", "width", "height") if key in metadata}
+        raise ReplyError(
+            "fetch_failed",
+            f"Blender produced the result, but it could not be fetched ({exc.code}). "
+            f"Run `blc fetch {entry_id}` on the same instance to re-fetch it, if still stashed. "
+            "Do not rerun the original operation just to retrieve its result.",
+            stage="fetch", cause_code=exc.code, **details,
+        ) from exc
+    return data
+
+
+def _drop(instance: _Endpoint, entry_id: str) -> None:
+    # The verified result is already available; stale entries are bounded by the stash limit.
+    try:
+        _run(instance, "drop", _DROP_TIMEOUT, id=entry_id)
+    except BlcError:
+        pass
+
+
+def _fetch_json(instance: _Endpoint, metadata: dict) -> dict:
+    result = json.loads(_fetch_bytes(instance, metadata), parse_constant=reject_non_finite)
+    _drop(instance, metadata["id"])
+    return result
+
+
+def _fetch_image(instance: _Endpoint, metadata: dict, out: Path | None) -> dict:
+    data = _fetch_bytes(instance, metadata)
     temp = None
     try:
         target = (out if out is not None else cache_dir() / "images" / f"{uuid.uuid4().hex}.png").absolute()
@@ -91,17 +158,7 @@ def _fetch_image(instance: _Endpoint, metadata: dict, out: Path | None) -> dict:
         try:
             with tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, delete=False) as file:
                 temp = Path(file.name)
-                digest = hashlib.sha256()
-                with ThreadPoolExecutor(max_workers=_FETCH_WORKERS) as pool:
-                    # One GUI timer tick can service several ready connections.
-                    batch_size = _CHUNK_SIZE * _FETCH_WORKERS
-                    for start in range(0, size, batch_size):
-                        offsets = range(start, min(size, start + batch_size), _CHUNK_SIZE)
-                        for chunk in pool.map(fetch_chunk, offsets):
-                            file.write(chunk)
-                            digest.update(chunk)
-            if digest.hexdigest() != expected_hash:
-                raise ReplyError("image_checksum_mismatch", "Image SHA-256 verification failed", stage="fetch")
+                file.write(data)
             os.replace(temp, target)
             temp = None
         finally:
@@ -109,13 +166,8 @@ def _fetch_image(instance: _Endpoint, metadata: dict, out: Path | None) -> dict:
                 temp.unlink()
     except OSError as exc:
         raise LocalError("image_write_failed", f"Could not save image: {exc}", stage="write") from exc
-
-    # The verified file is already committed; a stale entry is bounded by the stash limit.
-    try:
-        _run(instance, "drop", _DROP_TIMEOUT, id=image_id)
-    except BlcError:
-        pass
-    return {"path": str(target), "width": width, "height": height, "bytes": size}
+    _drop(instance, metadata["id"])
+    return {"path": str(target), "width": metadata["width"], "height": metadata["height"], "bytes": metadata["size"]}
 
 
 def stop_process(instance: _Endpoint, *, pid: int, force: bool, timeout: float) -> None:

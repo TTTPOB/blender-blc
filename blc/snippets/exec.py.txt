@@ -1,0 +1,30 @@
+import json
+
+
+def finish_exec():
+    if callable(namespace.get("check_is_finished")):
+        return
+    value = namespace["result"]
+    if not isinstance(value, dict):
+        return  # Let the add-on report its usual type error.
+    used_repr = False
+
+    def repr_once(obj):
+        nonlocal used_repr
+        used_repr = True
+        return repr(obj)
+
+    try:
+        # Match the add-on's encoding; both reply paths reject non-finite numbers on the client.
+        encoded = json.dumps(value, default=None if strict_json else repr_once).encode("utf-8")
+    except (TypeError, ValueError):
+        return  # Let the add-on report its usual serialization error.
+    if len(encoded) > 32 * 1024:
+        metadata = register(encoded, "json")
+        namespace["result"] = {"_blc_chunked": marker, **{key: metadata[key] for key in ("id", "size", "sha256")}}
+    elif used_repr:
+        # Keep the wire result but don't call a user-defined repr twice.
+        namespace["result"] = json.loads(encoded)
+
+
+finish_exec()

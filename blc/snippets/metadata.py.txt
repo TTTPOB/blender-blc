@@ -1,0 +1,8 @@
+entry_id = _BLC["id"]
+entries = stash()
+if entry_id is None:
+    result["entries"] = [metadata for _, metadata in reversed(entries.values())]
+elif entry_id not in entries:
+    unknown_entry(entry_id)
+else:
+    result.update(entries[entry_id][1])

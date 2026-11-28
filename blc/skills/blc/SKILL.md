@@ -28,9 +28,9 @@ Success: one JSON line on stdout, exit 0. Failure: nothing on stdout, one JSON l
 | 1 | Blender replied with an error | read `message`/`stderr`, fix the code |
 | 2 | bad command-line usage | fix the arguments |
 | 3 | could not connect; nothing was sent | start Blender / check instance, retrying is safe |
-| 4 | connected, then timed out: **outcome unknown** | do not blindly retry; inspect scene state first |
+| 4 | connected, then timed out: **outcome unknown** | for a GUI render, use `blc fetch` to look for the finished image; otherwise inspect scene state before retrying |
 | 5 | config / session / instance selection problem | read `message`; `blc config path` shows the config file |
-| 6 | reply missing or broken: **outcome unknown** | same as 4 |
+| 6 | reply missing or broken: **outcome unknown**; with `fetch_failed`, the operation produced a result | for `fetch_failed`, use `blc fetch ID` on the same instance, not the original command; otherwise treat like exit 4 |
 | 7 | local file / disk / install problem | |
 
 A timeout does not mean Blender is offline or that the work was cancelled — in a GUI Blender a long synchronous operation blocks every other request.
@@ -44,11 +44,17 @@ cat script.py | blc exec --stdin
 ```
 
 - Each call is a fresh namespace. `import bpy` yourself. Return data by assigning into the preset dict `result`; output is `{"result": ..., "stdout": ..., "stderr": ...}`.
-- Keep `result` small (names, numbers, short lists). Use `see`/`render` for images, never base64 in `result`.
+- Large `result` values are fetched in chunks. Keep them reasonably sized, use `see`/`render` for images, and avoid large prints: `stdout` and `stderr` still travel in a single reply.
 - Non-JSON values are converted with `repr` unless you pass `--strict-json`.
 - Very large scripts may not get through to a GUI Blender; split them into several calls.
 - `--timeout SECONDS` (default 60).
-- Deferred results: if your code defines `check_is_finished()`, a GUI Blender polls it until it returns a JSON-serializable dict (that dict becomes `result`; `None` means keep waiting). A **background** Blender rejects this with an error **after already running your code**, so don't retry blindly there.
+- Deferred results: if your code defines `check_is_finished()`, a GUI Blender polls it until it returns a JSON-serializable dict (that dict becomes `result`; `None` means keep waiting). Deferred results are not chunked. A **background** Blender rejects this with an error **after already running your code**, so don't retry blindly there.
+
+### File paths in Python code
+
+Blender reads and writes files on its own machine, using its own path syntax. For example, Windows Blender needs `C:\...`, not a WSL `/mnt/c/...` path or a path on the agent's machine.
+
+If a file is only on the agent's machine, transfer it first with `scp`, a shared folder, or, for small files, send the bytes through `blc exec` and write them in Blender. If you can't transfer it, ask the user. Return data via `result`, `see`/`render`, or `blc fetch`, not as Blender-side paths.
 
 ## Look at the window: `blc see`
 
@@ -69,7 +75,17 @@ blc render --camera Camera.001 --frame 24 --samples 64
 - Overrides (`--camera --frame --resolution --percentage --samples --engine`) apply only to this render; Blender restores the overridden settings on completion or failure.
 - In a GUI Blender, `blc render` waits for the PNG while the interface and other requests remain responsive. Avoid changing the scene during the render: edits may affect the image, and overridden settings are reset to their pre-render values.
 - An already-running render returns `render_busy`; Blender does not queue a second one. `blc` does not provide a cancel command. If Blender finishes without writing a PNG, `blc` returns `render_cancelled`. Both errors exit 1.
-- Default timeout 3600 s. A timeout or disconnect does not cancel a GUI render; Blender still restores the settings and keeps the completed image in its stash. Background Blender renders synchronously and blocks other requests.
+- Default timeout 3600 s. A timeout or disconnect does not cancel a GUI render; Blender still restores the settings and keeps the completed image in its stash. After exit 4, wait for the render to finish and run `blc fetch` on the same instance to find the image. Background Blender renders synchronously and blocks other requests.
+
+## Recover results: `blc fetch`
+
+```sh
+blc fetch                   # list pending entries, newest first
+blc fetch ID                # use the ID from the list or a fetch_failed error
+blc fetch ID -o out.png     # choose the local path for an image
+```
+
+Blender keeps the three most recent pending entries and blc drops each after successful retrieval. A recovered exec result uses the usual output shape with empty `stdout` and `stderr`.
 
 ## Start and stop instances
 

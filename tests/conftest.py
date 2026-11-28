@@ -1,8 +1,9 @@
 import socket
+import sys
 
 import pytest
 
-from tests.fake_blender import FakeBlender
+from tests.fake_blender import FakeBlender, execute_request
 
 
 @pytest.fixture
@@ -12,6 +13,13 @@ def fake_blender():
         yield server
     finally:
         server.close()
+
+
+@pytest.fixture
+def snippet_server(fake_blender):
+    fake_blender.set_handler(execute_request)
+    yield fake_blender
+    sys.modules.pop("_blc_result_stash", None)
 
 
 @pytest.fixture

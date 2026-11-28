@@ -6,39 +6,28 @@ Run with the Python of an environment where only the wheel is installed
     python scripts/wheel_smoke.py
 """
 
-import ast
-import base64
-import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+from importlib.resources import files
 from pathlib import Path
 
 # The fake server uses only the standard library; take it from the checkout.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
-from fake_blender import FakeBlender  # noqa: E402
+from fake_blender import FakeBlender, execute_request, snippet_params  # noqa: E402
 
-IMAGE = bytes(range(256)) * 600  # Several chunks.
+IMAGE = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR" + struct.pack(">II", 2, 1) + bytes(range(256)) * 600
 
 
 def handler(request: dict) -> dict:
-    tree = ast.parse(request["code"])
-    assignment = next((node for node in tree.body if isinstance(node, ast.Assign)), None)
-    if assignment is None or not isinstance(assignment.value, ast.Call):
-        return {"status": "ok", "result": {"answer": 42}}
-    params = json.loads(ast.literal_eval(assignment.value.args[0]))
-    if params["op"] == "screenshot":
-        result = {"id": "smoke", "size": len(IMAGE), "width": 2, "height": 1,
-                  "sha256": hashlib.sha256(IMAGE).hexdigest()}
-    elif params["op"] == "chunk":
-        chunk = IMAGE[params["offset"]:params["offset"] + params["size"]]
-        result = {"data": base64.b64encode(chunk).decode()}
-    else:
-        result = {}
-    return {"status": "ok", "result": result}
+    if snippet_params(request).get("op") == "screenshot":
+        source = files("blc").joinpath("snippets", "image.py.txt").read_text(encoding="utf-8")
+        return execute_request(request, code=source + f"\nregister_image({IMAGE!r})")
+    return execute_request(request)
 
 
 def blc(*args: str, env: dict) -> dict:
@@ -68,7 +57,10 @@ def main() -> None:
         try:
             subprocess.run([shutil.which("blc", path=str(Path(sys.executable).parent)), "--help"],
                            check=True, capture_output=True)
-            assert blc("exec", "-c", "result['answer'] = 42", env=env)["result"] == {"answer": 42}
+            assert blc("exec", "-c", "result['answer'] = sum(range(16))", env=env)["result"] == {"answer": 120}
+            large = blc("exec", "-c", "result['values'] = [i * 2 for i in range(30000)]", env=env)
+            assert large["result"] == {"values": [i * 2 for i in range(30000)]}
+            assert sum(snippet_params(req).get("op") == "chunk" for req in server.requests) > 1
             out = root / "图 片.png"
             shot = blc("see", "-o", str(out), env=env)
             assert out.read_bytes() == IMAGE and shot["bytes"] == len(IMAGE)

@@ -1,15 +1,53 @@
 """Small loopback Blender server shared by transport and CLI tests."""
 
+import ast
+import io
 import json
 import select
 import socket
+import traceback
 from collections.abc import Callable, Iterable
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
 from threading import Event, Thread
 
 
 def frame(reply: dict) -> bytes:
     return json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\0"
+
+
+def snippet_params(request: dict) -> dict:
+    code = request["code"]
+    if not code.startswith("import json\n_BLC = json.loads("):
+        return {}
+    assignment = ast.parse(code.splitlines()[1]).body[0]
+    return json.loads(ast.literal_eval(assignment.value.args[0]))
+
+
+def execute_request(request: dict, *, code: str | None = None) -> dict:
+    """Run a bpy-free request with the add-on's namespace and reply envelope."""
+    namespace = {"result": {}}
+    out, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        try:
+            exec(request["code"] if code is None else code, namespace)
+            check = namespace.get("check_is_finished")
+            result = check() if callable(check) else namespace["result"]
+        except Exception:
+            response = {"status": "error", "message": traceback.format_exc()}
+        else:
+            if not isinstance(result, dict):
+                response = {"status": "error", "message": "The result must be a dict"}
+            elif request["strict_json"]:
+                try:
+                    json.dumps(result)
+                except (TypeError, ValueError) as exc:
+                    response = {"status": "error", "message": f"The result is not JSON-serializable: {exc}"}
+                else:
+                    response = {"status": "ok", "result": result}
+            else:
+                response = {"status": "ok", "result": json.loads(json.dumps(result, default=repr))}
+    return response | {"stdout": out.getvalue(), "stderr": err.getvalue()}
 
 
 @dataclass(frozen=True)
