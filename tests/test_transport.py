@@ -142,4 +142,3 @@ def test_non_finite_numbers_are_rejected(fake_blender):
         run(fake_blender)
 
     assert exc.value.code == "reply_non_finite"
-

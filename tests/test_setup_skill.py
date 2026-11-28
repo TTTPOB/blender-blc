@@ -125,4 +125,3 @@ def test_reinstall_through_symlink_keeps_the_link(tmp_path, bundle):
 
     assert link.is_symlink()
     assert (real / "SKILL.md").read_text(encoding="utf-8") == "skill v2"
-
