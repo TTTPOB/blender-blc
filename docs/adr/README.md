@@ -11,3 +11,4 @@
 | 2026-11-28 | [跨机器只走 SSH 端口转发，blc 不做认证](2026-11-28-ssh-forwarding-only.md) |
 | 2026-11-28 | [输出、退出码与超时契约；结果未知时不重试](2026-11-28-output-exit-timeout-contract.md) |
 | 2026-11-28 | [实例启停由配置里的 `launch` 命令驱动](2026-11-28-launch-driven-start-stop.md) |
+| 2026-11-28 | [GUI 实例上的渲染不阻塞界面](2026-11-28-gui-render-non-blocking.md) |
