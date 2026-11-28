@@ -9,13 +9,18 @@ def fail(code, message):
     result["error"] = {"code": code, "message": message}
 
 
-def stash():
+def stash_module():
     name = "_blc_image_stash"
     if name not in sys.modules:
         module = ModuleType(name)
         module.images = {}
+        module.render_pending = False
         sys.modules[name] = module
-    return sys.modules[name].images
+    return sys.modules[name]
+
+
+def stash():
+    return stash_module().images
 
 
 def png_size(data):

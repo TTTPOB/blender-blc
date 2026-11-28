@@ -281,6 +281,20 @@ def test_image_command_wiring(run, configure, monkeypatch, tmp_path, command, op
     assert payload == {"instance": "gui", "instance_source": "only", **image}
 
 
+def test_render_busy_exits_without_fetching_image(run, configure, fake_blender, tmp_path):
+    configure(gui=(fake_blender.port,))
+    error = {"code": "render_busy", "message": "Blender is already rendering"}
+    fake_blender.set_handler(lambda request: {"status": "ok", "result": {"error": error}})
+
+    out = tmp_path / "image.png"
+    payload = run("render", "-o", str(out), status=1, instance="gui", source="only")
+
+    assert {key: payload[key] for key in error} == error
+    assert payload["stage"] == "execute"
+    assert len(fake_blender.requests) == 1
+    assert not out.exists()
+
+
 def test_launch_uses_positional_name_and_passes_force(run, configure, monkeypatch):
     configure(gui=(4321,), bg=(4322, "blender", "-b"))
     calls = []

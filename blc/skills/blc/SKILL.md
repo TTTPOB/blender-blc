@@ -66,7 +66,10 @@ blc render --engine eevee --resolution 1280x720 -o out.png
 blc render --camera Camera.001 --frame 24 --samples 64
 ```
 
-Overrides (`--camera --frame --resolution --percentage --samples --engine`) apply only to this render; scene settings are restored afterwards, also on failure. Rendering is synchronous: in a GUI Blender the interface and all other requests wait until it finishes. Default timeout 3600 s.
+- Overrides (`--camera --frame --resolution --percentage --samples --engine`) apply only to this render; Blender restores the overridden settings on completion or failure.
+- In a GUI Blender, `blc render` waits for the PNG while the interface and other requests remain responsive. Avoid changing the scene during the render: edits may affect the image, and overridden settings are reset to their pre-render values.
+- An already-running render returns `render_busy`; Blender does not queue a second one. `blc` does not provide a cancel command. If Blender finishes without writing a PNG, `blc` returns `render_cancelled`. Both errors exit 1.
+- Default timeout 3600 s. A timeout or disconnect does not cancel a GUI render; Blender still restores the settings and keeps the completed image in its stash. Background Blender renders synchronously and blocks other requests.
 
 ## Start and stop instances
 
@@ -88,5 +91,5 @@ blc stop bg --force
 - **EEVEE engine id**: `BLENDER_EEVEE_NEXT` on 4.2–4.x, `BLENDER_EEVEE` on 5.x. (`blc render --engine eevee` maps it for you.)
 - **Background mode**: the `gpu` module is not initialized before the first render; calling `gpu.platform.*` fails. Avoid `bpy.ops` that need a window/area context; prefer `bpy.data` APIs.
 - **Animation curves on 5.x**: layered actions keep F-curves in channelbags. Use `bpy_extras.anim_utils.action_get_channelbag_for_slot(action, slot).fcurves`; `action.fcurves` comes back empty.
-- **GUI blocking**: synchronous renders and long scripts freeze the GUI and queue every other request.
+- **GUI blocking**: long `exec` scripts can freeze the GUI and delay other requests.
 - The socket executes arbitrary code with no authentication. Never expose it beyond loopback; reach remote machines through `ssh -L`.

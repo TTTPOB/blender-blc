@@ -84,7 +84,7 @@ Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only con
 | `blc config path` | Print the configuration file path |
 | `blc exec -c CODE` / `--file PATH` / `--stdin` | Run Python in Blender; assign return data into `result` |
 | `blc see [--max-size N] [-o PATH]` | Screenshot of the whole Blender window (GUI only) |
-| `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Synchronous render; overrides are restored afterwards |
+| `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards |
 | `blc start NAME` | Run the instance's `launch` command and wait until it answers |
 | `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes |
 | `blc setup skill TARGET` | Install the bundled agent skill |
@@ -117,7 +117,7 @@ Success: one JSON line on stdout, exit 0. Failure: stdout empty, one JSON line o
 Checked by hand on 2026-11-28 against Blender 5.2.1 LTS (Windows, add-on v1.0.0, Chinese UI), driven from WSL2 with mirrored networking. Not part of the test suite.
 
 - **Image fetch.** Images go back in 40 KiB chunks over 4 parallel connections. 40 KiB of base64 stays under the GUI add-on's 64 KiB non-blocking send buffer, and 4 connections stay under the add-on's listen backlog of 5. A full-window screenshot (3840×2054, 2.65 MB, 65 chunks) took 17.4 s over 1 connection, 5.1 s over 4 and 9.8 s over 8; the sha256 matched every time. Through an SSH local forward to the same machine the times were 17.1 / 5.3 / 7.4 s. A slow remote SSH link was not tested.
-- **Render.** EEVEE 1280×720 took 1.9 s end to end in the GUI and 0.7 s warm in the background, with the sha256 matching. All overridden settings were restored after a successful render with every override applied, after an override that Blender rejected half-way (`frame=10**20`, applied after engine, resolution and samples), and after an operator failure (collapsed render border). Blender never returned a literal `CANCELLED` in these tests.
+- **Render.** A Cycles render at 921×518 took 8.5 s end to end in the GUI; a concurrent `exec` returned in 1.0 s. A second render returned `render_busy` without changing the active render's settings. The sha256 matched, and the overridden settings were restored after success, after a client timed out mid-render, and after Blender rejected `frame=10**20` part-way through applying the overrides. A synchronous background render at 576×324 took 2.0 s and also passed the checksum and settings checks. Interactive cancellation was not verified; do not use `bpy.ops.render.view_cancel()` to cancel an active render (it crashed Blender 5.2.1 in a probe).
 - **`see` on a background instance** fails with `no_window` (exit 1).
 - **`start`/`stop`.** A background instance was ready in 3.2 s and stopped in 0.5 s. A GUI instance on its own port (via `--python-expr`) was ready in 7.6 s. A second `start` on the same instance is refused with `port_in_use`. `stop` refused a dirty GUI instance with `unsaved_changes`, and `--force` stopped it in 1.0 s. `os._exit(0)` reaches the client as zero bytes followed by a connection reset.
 - **`--python-expr` port override.** Worked in 3 out of 3 launches, and `userpref.blend` was byte-identical afterwards (after one normal quit and two `os._exit`).
@@ -126,7 +126,7 @@ Checked by hand on 2026-11-28 against Blender 5.2.1 LTS (Windows, add-on v1.0.0,
 
 ## Known limitations
 
-- Rendering is synchronous; a GUI Blender is blocked until it finishes.
+- Rendering blocks other requests on background instances. In the GUI, other requests can run while `blc render` waits, but scene edits may affect the image. Blender restores overridden settings even if the client disconnects, and rejects a second render with `render_busy` (exit 1).
 - `stop` relies on `bpy.data.is_dirty`, which only reflects undo-tracked changes; script edits through `bpy.data` usually don't count.
 - Large `exec` scripts may not get through to a GUI Blender (the add-on reads requests slowly and times them out); large `exec` results are not chunked.
 - A script using `check_is_finished` on a background instance runs, then fails; the work it already did is not undone.

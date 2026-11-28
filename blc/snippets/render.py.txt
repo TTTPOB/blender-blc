@@ -47,8 +47,52 @@ def valid_int(owner, name, value):
     return type(value) is int and prop.hard_min <= value <= prop.hard_max
 
 
+def render_in_gui(stack, temp, path, window, state):
+    with bpy.context.temp_override(window=window):
+        outcome = bpy.ops.render.render("INVOKE_DEFAULT", write_still=True)
+    if "CANCELLED" in outcome:
+        fail("render_cancelled", "Blender cancelled the render")
+        return
+
+    # The timer restores settings on the main thread, independently of the client.
+    cleanup = stack.pop_all()
+    output = temp.pop_all()
+    state.render_pending = True
+
+    def finish_render():
+        if bpy.app.is_job_running("RENDER"):
+            return 0.1
+        try:
+            with output:
+                cleanup.close()
+                try:
+                    register_image(path.read_bytes())
+                except FileNotFoundError:
+                    fail("render_cancelled", "Blender cancelled the render")
+                except (OSError, ValueError) as exc:
+                    fail("render_output_failed", str(exc))
+        finally:
+            state.render_pending = False
+
+    bpy.app.timers.register(finish_render, persistent=True)
+
+    def check_is_finished():
+        return result or None
+
+    return check_is_finished
+
+
 def render(camera, frame, resolution, percentage, samples, engine):
-    scene = bpy.context.scene
+    if bpy.app.is_job_running("RENDER"):
+        fail("render_busy", "Blender is already rendering")
+        return
+    window = None if bpy.app.background else bpy.context.window_manager.windows[0]
+    state = None if window is None else stash_module()
+    # A job may have ended before its timer has restored the overrides.
+    if state is not None and state.render_pending:
+        fail("render_busy", "Blender is already rendering")
+        return
+    scene = bpy.context.scene if window is None else window.scene
     settings = scene.render
     engines = {
         "eevee": "BLENDER_EEVEE" if bpy.app.version >= (5, 0, 0) else "BLENDER_EEVEE_NEXT",
@@ -89,8 +133,8 @@ def render(camera, frame, resolution, percentage, samples, engine):
             fail("invalid_resolution", f"{prop} must be a positive integer in Blender's supported range")
             return
 
-    with TemporaryDirectory() as temp, ExitStack() as stack:
-        path = Path(temp) / "render.png"
+    with ExitStack() as temp, ExitStack() as stack:
+        path = Path(temp.enter_context(TemporaryDirectory())) / "render.png"
         # Frame changes can update the scene camera via timeline markers.
         stack.callback(restore_frame_and_camera, scene, scene.frame_current,
                        scene.frame_subframe, scene.camera)
@@ -115,6 +159,8 @@ def render(camera, frame, resolution, percentage, samples, engine):
             image.file_format = "PNG"
         override(stack, settings, "use_multiview", False)
         override(stack, settings, "filepath", str(path))
+        if window is not None:
+            return render_in_gui(stack, temp, path, window, state)
         outcome = bpy.ops.render.render("EXEC_DEFAULT", write_still=True)
         if "CANCELLED" in outcome:
             fail("render_cancelled", "Blender cancelled the render")
@@ -123,4 +169,6 @@ def render(camera, frame, resolution, percentage, samples, engine):
     register_image(data)
 
 
-render(**{key: _BLC[key] for key in ("camera", "frame", "resolution", "percentage", "samples", "engine")})
+check_is_finished = render(**{
+    key: _BLC[key] for key in ("camera", "frame", "resolution", "percentage", "samples", "engine")
+})
