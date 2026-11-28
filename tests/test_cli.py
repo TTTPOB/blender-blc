@@ -229,7 +229,47 @@ def test_exec_error_returns_partial_result_with_user_line_numbers(run, configure
     assert '"<code>", line 3' in payload["message"] and "ValueError: boom" in payload["message"]
 
 
+@pytest.mark.parametrize("source, options, partial", [
+    ("result['x'] = {(1, 2): 3}\nraise RuntimeError('original')", (), None),
+    ("result['x'] = object()\nraise RuntimeError('original')", ("--strict-json",), None),
+    ("Exception = None\nresult['x'] = 1\nraise RuntimeError('original')", (), {"x": 1}),
+])
+def test_exec_partial_result_never_hides_the_original_error(run, configure, fake_blender, source, options, partial):
+    configure(gui=(fake_blender.port,))
+    fake_blender.set_handler(execute_request)
+    payload = run("exec", *options, "-c", source, status=1, instance="gui", source="only")
+    assert payload["message"].rstrip().endswith("RuntimeError: original")
+    assert payload.get("partial_result") == partial
+
+
+def test_exec_error_output_after_partial_result_stays_in_stdout(run, configure, fake_blender):
+    configure(gui=(fake_blender.port,))
+    fake_blender.set_handler(execute_request)
+    source = (
+        "class Loud(Exception):\n"
+        "    def __str__(self):\n"
+        "        print('from str')\n"
+        "        return 'loud'\n"
+        "result['x'] = 1\n"
+        "raise Loud()\n"
+    )
+    payload = run("exec", "-c", source, status=1, instance="gui", source="only")
+    assert payload["partial_result"] == {"x": 1}
+    assert "from str\n" in payload["stdout"]
+
+
+def test_exec_error_skips_partial_result_too_large_once_escaped(run, configure, fake_blender):
+    configure(gui=(fake_blender.port,))
+    fake_blender.set_handler(execute_request)
+    source = "result['x'] = '\\\\' * 16375\nraise RuntimeError('original')"
+    payload = run("exec", "-c", source, status=1, instance="gui", source="only")
+    assert "partial_result" not in payload
+    assert payload["message"].rstrip().endswith("RuntimeError: original")
+
+
 def test_exec_error_without_result_has_no_partial_result(run, configure, fake_blender):
+
+
     configure(gui=(fake_blender.port,))
     fake_blender.set_handler(execute_request)
     payload = run("exec", "-c", "print('x')\nraise ValueError()", status=1, instance="gui", source="only")

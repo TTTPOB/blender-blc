@@ -112,9 +112,11 @@ def stop(instance: Instance, *, force: bool = False) -> dict:
     except ReplyTimeout as exc:
         raise ReplyTimeout(
             "instance_unresponsive",
-            f"{instance.name!r} accepted the exit request but did not answer within {_INFO_TIMEOUT:g} s. "
-            f"It may only be busy and still exit later. If it stays unresponsive, end process {record.pid} "
-            f"on the machine running Blender, then run `blc stop {instance.name}` again to clear the record.",
+            f"{instance.name!r} did not answer the exit request within {_INFO_TIMEOUT:g} s; it may only be busy "
+            f"and still exit later. blc recorded process {record.pid} when it started this instance, but could "
+            f"not confirm that it is still the process on {instance.host}:{instance.port}. If the instance stays "
+            f"unresponsive, check that process on the machine running Blender and end it, then run "
+            f"`blc stop {instance.name}` again to clear the record.",
             stage="stop", pid=record.pid,
         ) from exc
     except ReplyError:

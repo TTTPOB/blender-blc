@@ -1,0 +1,17 @@
+import json
+
+# Own globals: the user's code runs in ``namespace`` and cannot shadow names used here.
+try:
+    exec(compile(code, "<code>", "exec"), namespace)
+except Exception:
+    # Report what the code had stored in ``result``, without hiding the original error.
+    value = namespace.get("result")
+    try:
+        encoded = json.dumps(value, default=None if strict_json else repr, allow_nan=False) if value else ""
+    except Exception:
+        encoded = ""
+    # The add-on escapes stdout again; keep the escaped line well inside a GUI reply.
+    if encoded and len(json.dumps(encoded)) <= 32 * 1024:
+        print(f"\n{marker} {encoded}")
+    raise
+exec(finish, {"namespace": namespace, "strict_json": strict_json, "marker": marker})

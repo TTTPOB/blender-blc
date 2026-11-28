@@ -59,26 +59,18 @@ def execute_code(instance: _Endpoint, code: str, *, strict_json: bool, timeout: 
     # A per-call token distinguishes blc's own data from ordinary user data.
     marker = uuid.uuid4().hex
     finish = _source("image") + "\n" + _source("exec")
-    # Compiling the user's code separately keeps its own line numbers in tracebacks.
-    wrapped = (
-        "import builtins as _blc_builtins\n"
-        "try:\n"
-        f"    _blc_builtins.exec(_blc_builtins.compile({code!r}, '<code>', 'exec'), _blc_builtins.globals())\n"
-        "except Exception:\n"
-        f"    _blc_builtins.exec({_source('partial')!r}, "
-        f"{{'namespace': _blc_builtins.globals(), 'marker': {marker!r}}})\n"
-        "    raise\n"
-        f"_blc_builtins.exec({finish!r}, "
-        f"{{'namespace': _blc_builtins.globals(), 'strict_json': {strict_json!r}, 'marker': {marker!r}}})\n"
-        "del _blc_builtins\n"
-    )
+    # The user's code is compiled on its own, so tracebacks keep its line numbers.
+    params = {"code": code, "marker": marker, "strict_json": strict_json, "finish": finish}
+    wrapped = f"exec({_source('run')!r}, {{'namespace': globals(), **{params!r}}})\n"
     try:
         reply = execute(instance.host, instance.port, wrapped, strict_json=strict_json, read_timeout=timeout)
     except BlenderError as exc:
-        before, found, partial = exc.details.get("stdout", "").rpartition(f"\n{marker} ")
+        before, found, after = exc.details.get("stdout", "").rpartition(f"\n{marker} ")
         if found:
-            exc.details["stdout"] = before
-            exc.details["partial_result"] = json.loads(partial)
+            # Output printed while formatting the error follows the marker line.
+            line, _, rest = after.partition("\n")
+            exc.details["stdout"] = before + rest
+            exc.details["partial_result"] = json.loads(line)
         raise
     result = reply.result
     if result.get("_blc_chunked") == marker:
