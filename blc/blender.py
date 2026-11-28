@@ -117,3 +117,10 @@ def _fetch_image(instance: _Endpoint, metadata: dict, out: Path | None) -> dict:
         pass
     return {"path": str(target), "width": width, "height": height, "bytes": size}
 
+
+def stop_process(instance: _Endpoint, *, pid: int, force: bool, timeout: float) -> None:
+    """Exit Blender if it is ``pid`` and has no unsaved changes (unless forced).
+
+    On success Blender exits without replying, so the caller sees a ReplyError.
+    """
+    _run(instance, "stop", timeout, pid=pid, force=force)

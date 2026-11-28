@@ -103,9 +103,18 @@ def _receive(sock: socket.socket, deadline: float) -> bytearray:
         ) from exc
 
 
+def _reject_non_finite(name: str) -> None:
+    raise ReplyError(
+        "reply_non_finite",
+        f"Blender's reply contains {name}, which JSON cannot carry; the code did run. "
+        "Convert such values (for example to None or str) before putting them in result.",
+        stage="receive",
+    )
+
+
 def _parse_reply(payload: bytearray) -> Reply:
     try:
-        reply = json.loads(payload.decode("utf-8"))
+        reply = json.loads(payload.decode("utf-8"), parse_constant=_reject_non_finite)
     except ValueError as exc:
         raise _malformed("expected UTF-8 JSON") from exc
 

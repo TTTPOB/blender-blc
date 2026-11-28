@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -78,7 +77,6 @@ def _swap(staged: Path, path: Path) -> None:
     except OSError:
         previous.rename(path)
         raise
-    shutil.rmtree(previous)
 
 
 def install_skill(target: str, *, dest: Path | None = None, force: bool = False) -> dict:
@@ -87,7 +85,8 @@ def install_skill(target: str, *, dest: Path | None = None, force: bool = False)
         target = "claude"
     if target not in TARGETS:
         raise LocalError("skill_target", f"Unknown skill target: {target}", stage="install")
-    path = (dest if dest is not None else _default_dest(target)).expanduser().absolute()
+    # Follow a symlinked skill directory so the user's link stays in place.
+    path = (dest if dest is not None else _default_dest(target)).expanduser().resolve()
     replaced = path.exists()
     if replaced and not force and not _is_unmodified(path):
         raise LocalError(

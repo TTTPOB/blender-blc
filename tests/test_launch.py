@@ -1,3 +1,5 @@
+import ast
+import json
 import socket
 import subprocess
 import sys
@@ -7,7 +9,7 @@ import pytest
 
 from blc import launch, state
 from blc.config import Instance
-from blc.errors import BlenderError, ConfigError, LocalError, ReplyError
+from blc.errors import BlenderError, ConfigError, ConnectError, LocalError
 
 
 @pytest.fixture(autouse=True)
@@ -80,8 +82,8 @@ with socket.socket() as server:
             requests += 1
             if requests == 1:
                 continue  # TCP is reachable, but info is not ready yet.
-            if requests > 3:  # Requests 2 and 3 are startup and shutdown info.
-                exec(json.loads(data)['code'])
+            if requests > 2:  # Request 2 is the startup info; the next one is stop.
+                os._exit(0)
             result = dict(pid=int(sys.argv[2]), version='fake', background=True, is_dirty=True)
             peer.sendall(json.dumps(dict(status='ok', result=result)).encode() + b'\\0')
 """
@@ -131,8 +133,24 @@ def _record(instance, *, pid):
     state.record_started(instance.name, pid, instance.launch, instance.host, instance.port)
 
 
+def _params(request):
+    assignment = next(node for node in ast.parse(request["code"]).body if isinstance(node, ast.Assign))
+    return json.loads(ast.literal_eval(assignment.value.args[0]))
+
+
 def _live_instance(server, *, pid=101, dirty=False):
-    server.set_handler(lambda request: {"status": "ok", "result": {"pid": pid, "is_dirty": dirty}})
+    """Answer the stop snippet like a Blender with ``pid`` and ``dirty`` would."""
+
+    def handler(request):
+        params = _params(request)
+        if params["pid"] != pid:
+            return {"status": "ok", "result": {"error": {"code": "pid_mismatch", "message": "other"}}}
+        if dirty and not params["force"]:
+            return {"status": "ok", "result": {"error": {"code": "unsaved_changes", "message": "dirty"}}}
+        server.stop_listening()
+        return None
+
+    server.set_handler(handler)
     return Instance("bg", server.host, server.port, (sys.executable,))
 
 
@@ -172,25 +190,18 @@ def test_stop_clears_record_if_already_gone(refused_port):
     assert state.get_started(instance.name) is None
 
 
-def test_stop_accepts_reset_if_port_closes(fake_blender, monkeypatch):
+def test_stop_exits_and_clears_record_once_port_closes(fake_blender):
     instance = _live_instance(fake_blender)
     _record(instance, pid=101)
-
-    def reset(host, port, code, **kwargs):
-        fake_blender.close()
-        try:
-            raise ConnectionResetError
-        except ConnectionResetError as exc:
-            raise ReplyError("receive_failed", "reset", stage="receive") from exc
-
-    monkeypatch.setattr(launch, "transport", SimpleNamespace(execute=reset))
     assert launch.stop(instance)["stopped"]
+    assert len(fake_blender.requests) == 1
     assert state.get_started(instance.name) is None
 
 
 def test_stop_rejects_normal_reply(fake_blender):
     instance = _live_instance(fake_blender)
     _record(instance, pid=101)
+    fake_blender.set_handler(lambda request: {"status": "ok", "result": {}})
     with pytest.raises(LocalError) as err:
         launch.stop(instance)
     assert err.value.code == "exit_not_observed"
@@ -200,11 +211,28 @@ def test_stop_rejects_normal_reply(fake_blender):
 def test_stop_keeps_record_if_still_listening(fake_blender, monkeypatch):
     instance = _live_instance(fake_blender)
     _record(instance, pid=101)
-    fake_blender.set_handler(lambda request: (
-        {"status": "ok", "result": {"pid": 101, "is_dirty": False}} if len(fake_blender.requests) == 1 else None
-    ))
+    fake_blender.set_handler(lambda request: None)  # Drops the connection but keeps listening.
     monkeypatch.setattr(launch, "_STOP_TIMEOUT", 0.05)
     with pytest.raises(LocalError) as err:
         launch.stop(instance)
     assert err.value.code == "still_listening"
+    assert state.get_started(instance.name) is not None
+
+
+def test_stop_refuses_changed_endpoint_without_sending(fake_blender):
+    instance = _live_instance(fake_blender)
+    state.record_started(instance.name, 101, instance.launch, instance.host, instance.port + 1)
+    with pytest.raises(ConfigError) as err:
+        launch.stop(instance, force=True)
+    assert err.value.code == "endpoint_changed"
+    assert fake_blender.requests == []
+    assert state.get_started(instance.name) is not None
+
+
+def test_stop_keeps_record_when_host_does_not_resolve():
+    instance = Instance("bg", "blender.invalid", 9876, (sys.executable,))
+    _record(instance, pid=101)
+    with pytest.raises(ConnectError) as err:
+        launch.stop(instance)
+    assert err.value.code == "dns"
     assert state.get_started(instance.name) is not None

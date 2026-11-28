@@ -16,7 +16,9 @@ INTERRUPTED_EXIT = 130
 
 
 def _write(stream, payload: dict[str, Any]) -> None:
-    stream.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    # ASCII escapes keep the JSON intact whatever the stream encoding is
+    # (Windows pipes default to the ANSI code page).
+    stream.write(json.dumps(payload) + "\n")
     stream.flush()
 
 

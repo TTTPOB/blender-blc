@@ -49,6 +49,11 @@ class FakeBlender:
         readable, _, _ = select.select([self._peer], [], [], 0.05)
         return not readable or bool(self._peer.recv(1, socket.MSG_PEEK))
 
+    def stop_listening(self) -> None:
+        """From inside a handler: close the port, like a process that exits."""
+        self._stop.set()
+        self._listener.close()
+
     def close(self) -> None:
         self._stop.set()
         self._thread.join()

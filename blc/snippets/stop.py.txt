@@ -1,0 +1,14 @@
+import os
+
+import bpy
+
+# Check identity and unsaved changes in the same request that exits.
+if os.getpid() != _BLC["pid"]:
+    fail("pid_mismatch", f"Blender PID {os.getpid()} is not the one blc started ({_BLC['pid']})")
+elif bpy.data.is_dirty and not _BLC["force"]:
+    fail(
+        "unsaved_changes",
+        "Blender has unsaved changes (only undo-tracked changes are detected). Save first or use --force.",
+    )
+else:
+    os._exit(0)

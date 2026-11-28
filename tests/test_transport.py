@@ -135,3 +135,11 @@ def test_request_framing_and_types(fake_blender, strict_json):
     assert request["code"] == code
     assert request["strict_json"] is strict_json
 
+def test_non_finite_numbers_are_rejected(fake_blender):
+    fake_blender.set_handler(lambda _: b'{"status": "ok", "result": {"x": NaN}}\0')
+
+    with pytest.raises(ReplyError) as exc:
+        run(fake_blender)
+
+    assert exc.value.code == "reply_non_finite"
+

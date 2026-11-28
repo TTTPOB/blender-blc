@@ -5,7 +5,7 @@ import subprocess
 import sys
 import time
 
-from blc import blender, state, transport
+from blc import blender, state
 from blc.config import Instance
 from blc.errors import BlenderError, ConfigError, ConnectError, LocalError, ReplyError, ReplyTimeout
 
@@ -90,29 +90,25 @@ def stop(instance: Instance, *, force: bool = False) -> dict:
         raise ConfigError(
             "not_started_by_blc", f"Instance {instance.name!r} was not started by blc", stage="stop",
         )
-    try:
-        info = blender.info(instance, timeout=_INFO_TIMEOUT)
-    except ConnectError:
-        state.clear_started(instance.name)
-        return {"name": instance.name, "pid": record.pid, "stopped": True, "already_stopped": True}
-
-    if info["pid"] != record.pid:
-        state.clear_started(instance.name)
+    if (record.host, record.port) != (instance.host, instance.port):
         raise ConfigError(
-            "pid_mismatch", f"Instance {instance.name!r} no longer has the PID recorded by blc",
-            stage="stop", expected_pid=record.pid, actual_pid=info["pid"],
-        )
-    if info["is_dirty"] and not force:
-        raise BlenderError(
-            "unsaved_changes",
-            "Blender has unsaved changes (only undo-tracked changes are detected). Save first or use --force.",
+            "endpoint_changed",
+            f"Instance {instance.name!r} was started at {record.host}:{record.port}, "
+            f"but is now configured as {instance.host}:{instance.port}",
             stage="stop",
         )
-
     try:
-        transport.execute(
-            instance.host, instance.port, "import os; os._exit(0)", strict_json=True, read_timeout=_INFO_TIMEOUT,
-        )
+        blender.stop_process(instance, pid=record.pid, force=force, timeout=_INFO_TIMEOUT)
+    except ConnectError as exc:
+        if exc.code not in ("connect_refused", "connect_timeout"):
+            raise
+        state.clear_started(instance.name)
+        return {"name": instance.name, "pid": record.pid, "stopped": True, "already_stopped": True}
+    except BlenderError as exc:
+        if exc.code != "pid_mismatch":
+            raise
+        state.clear_started(instance.name)
+        raise ConfigError(exc.code, exc.message, stage="stop") from exc
     except ReplyError:
         pass  # Exiting Blender closes or resets the connection; the port check confirms it.
     else:

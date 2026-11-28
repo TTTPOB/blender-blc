@@ -1,3 +1,4 @@
+import os
 import io
 import json
 from pathlib import Path
@@ -336,3 +337,13 @@ def test_console_entry_point(configure, fake_blender):
         assert completed.returncode == 0 and completed.stdout.strip() and completed.stderr == ""
         with pytest.raises(json.JSONDecodeError):
             json.loads(completed.stdout)
+
+def test_output_survives_a_non_utf8_stream_encoding(configure, fake_blender):
+    configure(gui=(fake_blender.port,))
+    value = "立方体 🧊"
+    fake_blender.set_handler(lambda request: {"status": "ok", "result": {"name": value}})
+    executable = shutil.which("blc", path=sysconfig.get_path("scripts"))
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+    completed = subprocess.run([executable, "exec", "-c", "pass"], capture_output=True, env=env, timeout=10)
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["result"]["name"] == value

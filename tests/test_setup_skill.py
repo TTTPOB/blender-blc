@@ -111,3 +111,18 @@ def test_failed_swap_restores_previous_install(tmp_path, bundle, monkeypatch):
     assert error.value.stage == "install"
     assert (dest / "SKILL.md").read_bytes() == previous
     assert set(tmp_path.iterdir()) == {dest, bundle}
+
+def test_reinstall_through_symlink_keeps_the_link(tmp_path, bundle):
+    real = tmp_path / "dotfiles" / "blc"
+    real.parent.mkdir()
+    skill.install_skill("dsh", dest=real)
+    link = tmp_path / "skills" / "blc"
+    link.parent.mkdir()
+    link.symlink_to(real, target_is_directory=True)
+    (bundle / "SKILL.md").write_text("skill v2", encoding="utf-8")
+
+    skill.install_skill("dsh", dest=link)
+
+    assert link.is_symlink()
+    assert (real / "SKILL.md").read_text(encoding="utf-8") == "skill v2"
+
