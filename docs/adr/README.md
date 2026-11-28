@@ -13,3 +13,5 @@
 | 2026-11-28 | [实例启停由配置里的 `launch` 命令驱动](2026-11-28-launch-driven-start-stop.md) |
 | 2026-11-28 | [GUI 实例上的渲染不阻塞界面](2026-11-28-gui-render-non-blocking.md) |
 | 2026-11-28 | [`exec` 的大结果也分块取回](2026-11-28-chunked-exec-results.md) |
+| 2026-11-28 | [长任务交给 Blender 自带的后台任务，不做通用异步机制](2026-11-28-long-work-uses-blender-jobs.md) |
+| 2026-11-28 | [实例无响应时，`stop` 报告 pid，由调用者结束进程](2026-11-28-unresponsive-stop.md) |
