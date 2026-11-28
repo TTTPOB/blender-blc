@@ -44,7 +44,9 @@ launch = ["blender", "--python-expr",
 - `os._exit(0)` 后客户端读到 0 字节并收到 RST；无头实例约 70 ms、有窗口实例约 0.5 s 后端口拒绝连接。
 - 从 WSL 用 `start_new_session=True` 和空设备启动、Windows Python 用 `CREATE_NO_WINDOW` 或 `DETACHED_PROCESS` 启动，父进程退出后 Blender 都继续运行，没有弹出控制台窗口。
 
-只停 `blc` 启动的实例，是为了不误关用户自己开的 Blender；pid 比对防止记录过期后端口被另一个 Blender 占用时误关。
+- **端口冲突不会报错。** add-on 在 Windows 上监听时设了 `SO_REUSEADDR`。实测已有实例占着 9876 时，再启动一个同端口的有窗口实例，它的服务照样报告运行中，`netstat` 同时列出两个进程在 `127.0.0.1:9876` 监听。所以不能靠 bind 失败发现冲突：`start` 必须在启动前先确认端口没人接，`start` 完成和 `stop` 之前都用 `info` 的 pid 确认连上的是哪个进程。
+
+只停 `blc` 启动的实例，是为了不误关用户自己开的 Blender；pid 比对防止记录过期、或同一端口上有另一个 Blender 时误关。
 
 ## 后果
 
