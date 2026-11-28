@@ -87,7 +87,7 @@ Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only con
 | `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards |
 | `blc fetch` / `blc fetch ID [-o PATH]` | List pending results in Blender's stash, or retrieve one |
 | `blc start NAME` | Run the instance's `launch` command and wait until it answers |
-| `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes |
+| `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes; reports the pid of a hung instance |
 | `blc setup skill TARGET` | Install the bundled agent skill |
 
 ```sh
