@@ -100,15 +100,8 @@ def render(camera, frame, resolution, percentage, samples, engine):
         "workbench": "BLENDER_WORKBENCH",
     }
     if engine is not None:
-        # Short aliases for the bundled engines; any other id is checked by Blender itself.
+        # Short aliases for the bundled engines; Blender checks any other id when it is set.
         engine = engines.get(engine, engine)
-        current = settings.engine
-        try:
-            settings.engine = engine
-        except TypeError as exc:
-            fail("invalid_engine", f"Unknown render engine {engine!r}: {exc}")
-            return
-        settings.engine = current
     if samples is not None:
         owner, name = sample_setting(scene, settings.engine if engine is None else engine)
         if owner is None or not hasattr(owner, name):
@@ -147,7 +140,12 @@ def render(camera, frame, resolution, percentage, samples, engine):
         stack.callback(restore_frame_and_camera, scene, scene.frame_current,
                        scene.frame_subframe, scene.camera)
         if engine is not None:
-            override(stack, settings, "engine", engine)
+            # Setting the engine stops previews and frees persistent data, so set it only once.
+            try:
+                override(stack, settings, "engine", engine)
+            except TypeError as exc:
+                fail("invalid_engine", f"Unknown render engine {engine!r}: {exc}")
+                return
         for prop, value in dimensions.items():
             override(stack, settings, prop, value)
         if samples is not None:
