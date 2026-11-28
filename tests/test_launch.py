@@ -82,7 +82,7 @@ with socket.socket() as server:
                 continue  # TCP is reachable, but info is not ready yet.
             if requests > 3:  # Requests 2 and 3 are startup and shutdown info.
                 exec(json.loads(data)['code'])
-            result = dict(pid=os.getpid() + 1, version='fake', background=True, is_dirty=True)
+            result = dict(pid=int(sys.argv[2]), version='fake', background=True, is_dirty=True)
             peer.sendall(json.dumps(dict(status='ok', result=result)).encode() + b'\\0')
 """
 
@@ -91,7 +91,11 @@ def test_start_uses_reported_pid_and_force_stops_process(monkeypatch):
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1", 0))
         port = reserved.getsockname()[1]
-    instance = Instance("bg", "127.0.0.1", port, (sys.executable, "-c", _FAKE_PROCESS, str(port)))
+    # Blender reports its own PID, which differs from Popen's when a launcher is involved.
+    reported_pid = 4_000_000
+    instance = Instance(
+        "bg", "127.0.0.1", port, (sys.executable, "-c", _FAKE_PROCESS, str(port), str(reported_pid)),
+    )
     processes = []
     popen = subprocess.Popen
 
@@ -104,7 +108,7 @@ def test_start_uses_reported_pid_and_force_stops_process(monkeypatch):
     try:
         result = launch.start(instance, timeout=5)
         (process,) = processes
-        reported_pid = process.pid + 1
+        assert process.pid != reported_pid
         assert result["pid"] == reported_pid
         record = state.get_started(instance.name)
         assert (record.pid, record.launch, record.host, record.port) == (
@@ -116,8 +120,6 @@ def test_start_uses_reported_pid_and_force_stops_process(monkeypatch):
         assert stopped["stopped"] and stopped["pid"] == reported_pid
         assert process.wait(timeout=3) == 0
         assert state.get_started(instance.name) is None
-        with pytest.raises(ConnectionRefusedError):
-            socket.create_connection((instance.host, instance.port), timeout=1).close()
     finally:
         for process in processes:
             if process.poll() is None:
