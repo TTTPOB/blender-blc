@@ -30,6 +30,13 @@ uv build
   Checks against a real Blender stay outside the test suite and the repository.
 - Tests verify behaviour, not constants or literals. Mutation-check each new
   test once (break the implementation, see it fail, restore).
+- Keep engineering proportional to realistic risk: no guards for impossible
+  states, broad `try/except`, silent fallbacks, or defences against theoretical
+  races or same-user processes. Don't validate replies from blc's own snippets.
+- Commit atomic batches with short English conventional-commit messages. Don't
+  push, create releases, or publish without being asked.
+- Probe scripts and scratch output go to git-ignored `.scratch/` and are
+  deleted when done.
 - Library modules raise `blc.errors` exceptions; only `blc.output` prints.
 - Blender-side code lives as text under `blc/snippets/` and is sent with
   `execute`; the client never imports `bpy`.
