@@ -82,12 +82,12 @@ Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only con
 | `blc instances` | List configured instances and probe them in parallel (`ok` / `unreachable` / `no_reply`); `started` means blc has a local launch record, not that Blender is alive |
 | `blc use NAME` | Select an instance for the current session |
 | `blc config path` | Print the configuration file path |
-| `blc exec -c CODE` / `--file PATH` / `--stdin` | Run Python in Blender; assign return data into `result` |
+| `blc exec -c CODE` (`--code`) / `--file PATH` / `--stdin` | Run Python in Blender; assign return data into `result` |
 | `blc see [--max-size N] [-o PATH]` | Screenshot of the whole Blender window (GUI only) |
 | `blc render [--camera] [--frame] [--resolution WxH] [--percentage] [--samples] [--engine] [-o PATH]` | Render a PNG without blocking the GUI; overrides are restored afterwards |
 | `blc fetch` / `blc fetch ID [-o PATH]` | List pending results in Blender's stash, or retrieve one |
 | `blc start NAME` | Run the instance's `launch` command and wait until it answers |
-| `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes; reports the pid of a hung instance |
+| `blc stop NAME [--force]` | Stop an instance `blc` started; refuses on unsaved changes; if the exit request times out, reports the pid recorded at start |
 | `blc setup skill TARGET` | Install the bundled agent skill |
 
 ```sh
@@ -103,7 +103,7 @@ Use `-o PATH` to choose where to save an image. A recovered exec result has the 
 
 ### Output and exit codes
 
-Success: one JSON line on stdout, exit 0. Failure: stdout empty, one JSON line on stderr with `code`, `stage`, `message`, and Blender's `stdout`/`stderr` when present.
+Success: one JSON line on stdout, exit 0. Failure: stdout empty, one JSON line on stderr with `code`, `stage`, `message`, and Blender's `stdout`/`stderr` when present. A failed `exec` may also include `partial_result`: what the code had put into `result` before the error.
 
 | Code | Meaning |
 |---|---|

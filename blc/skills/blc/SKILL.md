@@ -52,7 +52,7 @@ EOF
 - Large `result` values are fetched in chunks. Keep them reasonably sized, use `see`/`render` for images, and avoid large prints: `stdout` and `stderr` still travel in a single reply.
 - Non-JSON values are converted with `repr` unless you pass `--strict-json`.
 - Very large scripts may not get through to a GUI Blender; split them into several calls.
-- An error does not undo anything: changes the code made before it raised stay in Blender. If `result` already held data (up to 32 KiB as JSON), the error output includes it as `partial_result`. Tracebacks name your code `<code>` with its own line numbers. Check the scene before running the code again, and prefer scripts that can safely run twice.
+- An error does not undo anything: changes the code made before it raised stay in Blender. If `result` already held data, the error output usually includes it as `partial_result` (omitted when it is not plain JSON, or too large to fit in the error reply). Tracebacks name your code `<code>` with its own line numbers. Check the scene before running the code again, and prefer scripts that can safely run twice.
 - `--timeout SECONDS` (default 60). For work that takes longer, see [Long-running work](#long-running-work).
 - Deferred results: if your code defines `check_is_finished()`, a GUI Blender polls it until it returns a JSON-serializable dict (that dict becomes `result`; `None` means keep waiting). Deferred results are not chunked. A **background** Blender rejects this with an error **after already running your code**, so don't retry blindly there.
 
@@ -64,26 +64,26 @@ If a file is only on the agent's machine, transfer it first with `scp`, a shared
 
 ## Long-running work
 
-Every `exec` runs on Blender's main thread. Until it returns, a GUI Blender's interface and all other requests wait. Operations that also freeze the interface when a person runs them from the menus (applying heavy modifiers, large imports, saving big files, initializing a rigid body world) freeze it the same way through `blc`. What you must avoid is doing worse than the UI:
+Python sent with `exec` runs on Blender's main thread. While it runs, a GUI Blender's interface and all other requests wait. Operations that also freeze the interface when a person runs them from the menus (applying heavy modifiers, large imports, saving big files, initializing a rigid body world) freeze it the same way through `blc`. What you must avoid is doing worse than the UI:
 
 1. **Measure first.** Try the work at a small scale (a few frames, a low-poly proxy, one object) and time it before running it in full.
-2. **Use Blender's background jobs where the UI has one**, instead of a Python loop such as stepping `scene.frame_set` through a simulation. In a GUI instance:
+2. **Use Blender's background jobs where the UI has one**, instead of a Python loop such as stepping `scene.frame_set` through a simulation. A job runs off the main thread; it may lock the interface, but `blc` still answers short calls. The table, checked against Blender 5.2.1, shows only how to start each job in a GUI instance: set up the scene, the active or selected objects and the operator's settings first, and check the operator's `.poll()`.
 
    | Work | Start it with | Finished when |
    |---|---|---|
-   | Render | `blc render` | the command returns |
+   | Render | `blc render` | the command returns the image (on a timeout, see [Render](#render-blc-render)) |
    | Cycles texture bake | `bpy.ops.object.bake('INVOKE_DEFAULT', type=...)` | `bpy.app.is_job_running('OBJECT_BAKE')` is false and the target image changed |
-   | Rigid body / cloth cache | `bpy.ops.ptcache.bake_all('INVOKE_DEFAULT', bake=True)` | `bpy.context.window_manager.is_interface_locked` is false and the cache's `point_cache.is_baked` is true |
-   | Fluid | `bpy.ops.fluid.bake_all('INVOKE_DEFAULT')` with the domain active | `domain_settings.is_cache_baking_any` is false and the cache exists |
-   | Geometry Nodes simulation | `bpy.ops.object.simulation_nodes_cache_bake('INVOKE_DEFAULT')` | the interface unlocks and the baked frames exist |
-   | Alembic export | `bpy.ops.wm.alembic_export('EXEC_DEFAULT', filepath=..., as_background_job=True)` | the interface unlocks and the file opens |
+   | Rigid body / cloth cache | `bpy.ops.ptcache.bake_all('INVOKE_DEFAULT', bake=True)` | `bpy.context.window_manager.is_interface_locked` is false, the cache's `point_cache.is_baked` is true and `point_cache.info` lists the frames you need (a cancelled bake can also count as baked) |
+   | Fluid | `bpy.ops.fluid.bake_all('INVOKE_DEFAULT')` with the domain active | `domain_settings.is_cache_baking_any` is false, the matching `has_cache_baked_*` is true and the expected frames exist |
+   | Geometry Nodes simulation | `bpy.ops.object.simulation_nodes_cache_bake('INVOKE_DEFAULT')`; an existing disk bake may first ask to be overwritten | the interface unlocks and the baked frames exist |
+   | Alembic export | `bpy.ops.wm.alembic_export('EXEC_DEFAULT', filepath=..., as_background_job=True)` to a new path | the interface has locked and unlocked again, and the file opens with the last frame present |
 
-   Starting a job returns at once (`RUNNING_MODAL` or `FINISHED`), which means it was submitted, not that it finished. Check with separate short `blc exec` calls a few seconds apart, and verify the output. A first "not running" reading can mean the job has not started yet. EEVEE cannot bake textures; OBJ export, USD export and saving a `.blend` run synchronously.
-3. **While a job runs, send only short read-only calls.** Do not change the scene: one scene edit sent during a rigid body bake left Blender unresponsive.
+   Starting a job returns soon (`RUNNING_MODAL` or `FINISHED`) after some preparation on the main thread, which means it was submitted, not that it finished. Check with separate short `blc exec` calls a few seconds apart, and verify the output. A first "not running" or "unlocked" reading can mean the job has not started yet. The interface lock is global: it says some job holds it, not which one. EEVEE cannot bake textures. Through `blc`, OBJ export, USD export and saving a `.blend` run synchronously.
+3. **While a job runs, send only short read-only calls.** Do not change the scene. The job reads and writes the same scene data on another thread, and `blc` code runs from a timer that the interface lock does not stop. Blender documents that data must not be modified from timers while the interface is locked, because the job may conflict with it or crash. One scene edit sent during a rigid body bake left Blender unresponsive.
 4. **Split work that has no job but can be divided** (per frame, per object) into several short `exec` calls that each return progress.
-5. **Use a separate background instance** for heavy work that can't be split, or that would block a GUI the user is working in: save the file, open it in the background instance, run the work there, then bring the result back. A background instance has no jobs: `INVOKE_DEFAULT` runs synchronously, so give the call a long enough `--timeout`.
+5. **Use a separate background instance** for heavy work that can't be split, or that would block a GUI the user is working in: save the file, open it in the background instance, run the work there, then bring the result back. A background instance has no jobs: call the synchronous form (`EXEC_DEFAULT`; for Alembic leave out `as_background_job`) and give the call a long enough `--timeout`.
 
-`blc` cannot cancel a job. The user can press Esc in Blender.
+`blc` cannot cancel a job. Some jobs, such as renders and texture bakes, can be cancelled by the user in Blender (Esc or the cancel button in the status bar); for others, wait for them to finish.
 
 If heavy synchronous work times out (exit 4), Blender is probably still busy. Do not resend it. Every so often run `blc exec -c 'pass' --timeout 10` until it answers, then inspect the scene.
 
@@ -128,7 +128,7 @@ blc stop bg --force
 
 To experiment without touching the user's instances, give `blc` its own configuration: point `BLC_CONFIG_DIR`, `BLC_STATE_DIR` and `BLC_CACHE_DIR` at a scratch directory whose `config.toml` defines an instance on a free port with a `launch` command (the blc README shows how to put a GUI instance on another port), then `blc start` it and `blc stop` it when done.
 
-If Blender accepts the exit request but does not answer, `stop` returns `instance_unresponsive` (exit 4) with the `pid`. Blender may only be busy and exit once it gets to the request. If it stays unresponsive, end that process on the machine running Blender (ask the user first if they use that instance), for example `taskkill /PID <pid> /F` on Windows or `kill <pid>` elsewhere, then run `blc stop NAME` again to clear the record. `--force` does not kill a hung process.
+If Blender does not answer the exit request, `stop` returns `instance_unresponsive` (exit 4) with the `pid` blc recorded when it started the instance. Blender may only be busy and exit once it gets to the request. The pid is not verified: before ending it, check on the machine running Blender that it is still the Blender process for that instance, and ask the user first if they use that instance, since unsaved work is lost. Then end it (for example `taskkill /PID <pid> /F` on Windows or `kill <pid>` elsewhere) and run `blc stop NAME` again to clear the record. `--force` does not kill a hung process.
 
 `stop` checks `bpy.data.is_dirty`, which only notices changes that went through the undo stack. Edits made by scripts through `bpy.data` usually do **not** mark the file dirty. Save anything you need (`bpy.ops.wm.save_as_mainfile(filepath=...)`) before `stop`.
 
