@@ -125,7 +125,7 @@ EOF
 
 Ids are case-sensitive. Each engine keeps its settings in its own group: Cycles in `scene.cycles`, EEVEE in `scene.eevee`, Workbench in `scene.display` (`render_aa`, and `shading.light`, `shading.color_type`), and add-on engines in a group they register on the scene. Settings changed with `exec` stay in the scene; only `blc render` overrides are restored afterwards.
 
-Reference for settings checked on a real Blender: [Cycles](engines/cycles.md), [EEVEE](engines/eevee.md). For any other engine or version, read the group's settings from Blender instead of guessing names:
+Reference for settings checked on a real Blender: [Cycles](engines/cycles.md), [EEVEE](engines/eevee.md), [LuxCore](engines/luxcore.md) (add-on; set a halt condition before rendering or it never stops). For any other engine or version, read the group's settings from Blender instead of guessing names:
 
 ```sh
 blc exec --stdin <<'EOF'
