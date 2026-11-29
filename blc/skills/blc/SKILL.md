@@ -97,7 +97,7 @@ blc see --max-size 1600 -o shot.png
 
 Prints the absolute path, width, height and bytes of the PNG. Read-only: does not change camera, frame or selection. Not available on a background (headless) instance — use `render` there.
 
-The screenshot shows whatever covers the window. Blender started without a file shows its splash screen over the middle of the viewport, so objects near the origin look missing. When you start a GUI Blender yourself, put the `.blend` path at the end of the command line (or of the instance's `launch` command); Blender then opens it without the splash screen. Turning off the splash screen permanently (`preferences.view.show_splash`) changes the user's preferences, so ask first. Before concluding from a screenshot that something is missing, check that no dialog or popup covers it.
+The screenshot shows whatever covers the window. Blender started without a file shows its splash screen over the middle of the viewport, so objects near the origin look missing. When you start a GUI Blender yourself, put the `.blend` path at the end of the command line (or of the instance's `launch` command); Blender then opens it without the splash screen. Turning off the splash screen permanently (`preferences.view.show_splash = False`, then `bpy.ops.wm.save_userpref()` unless preferences auto-save) changes the user's preferences, so ask first. Before concluding from a screenshot that something is missing, check that no dialog or popup covers it.
 
 ## Render: `blc render`
 
@@ -111,6 +111,8 @@ blc render --camera Camera.001 --frame 24 --samples 64
 - An already-running render returns `render_busy`; Blender does not queue a second one. `blc` does not provide a cancel command. If Blender finishes without writing a PNG, `blc` returns `render_cancelled`. Both errors exit 1.
 - `--engine` accepts `eevee`, `cycles`, `workbench`, or the exact id of any engine registered in that Blender, including engines of enabled add-ons; see [Render engines](#render-engines). An unknown id fails with `invalid_engine`. `--samples` works only for EEVEE, Cycles and Workbench (Workbench takes 1, 5, 8, 11, 16 or 32 anti-aliasing samples); otherwise it fails with `invalid_samples`. Both errors exit 1 without rendering.
 - Default timeout 3600 s. A timeout or disconnect does not cancel a GUI render; Blender still restores the settings and keeps the completed image in its stash. After exit 4, wait for the render to finish and run `blc fetch` on the same instance to find the image. Background Blender renders synchronously and blocks other requests.
+- Your agent host may stop a tool call sooner than `--timeout`. Run each long render as its own command, as a background job of your shell tool if the host has one. If the host stops `blc` mid-render, the GUI render still finishes: recover it with `blc fetch` instead of rendering again.
+- If a render ends with exit 6 and the next calls fail with exit 3, Blender has probably crashed, for example from a GPU driver timeout. Don't rerun the same render in that GUI Blender: render on the CPU or in a background instance, and ask the user before restarting a GUI Blender they use.
 
 ## Render engines
 
@@ -169,6 +171,8 @@ blc start bg          # runs the instance's configured launch command, waits unt
 blc stop bg           # only instances blc started; refuses with unsaved changes
 blc stop bg --force
 ```
+
+Don't put `--factory-startup` in a `launch` command: Blender then ignores the user's preferences, including the enabled MCP add-on, so `blc` cannot connect.
 
 To experiment without touching the user's instances, give `blc` its own configuration: point `BLC_CONFIG_DIR`, `BLC_STATE_DIR` and `BLC_CACHE_DIR` at a scratch directory whose `config.toml` defines an instance on a free port with a `launch` command (the blc README shows how to put a GUI instance on another port), then `blc start` it and `blc stop` it when done.
 

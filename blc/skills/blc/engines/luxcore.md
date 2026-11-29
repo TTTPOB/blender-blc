@@ -21,7 +21,7 @@ Engine id `LUXCORE`, from the BlendLuxCore add-on (not bundled with Blender). Se
    - Object Info → Random becomes LuxCore's `objectidnormalized`, which gives each object a different value than Cycles does, so per-object random colors change.
    - LuxCore volume nodes do not accept per-object textures such as Object ID. For per-object volume colors, make one LuxCore material per color and assign it per object.
 
-3. **Lights.** On Blender 5.2.1, a light with `light.luxcore.use_cycles_settings` True fails to export and is left out of the render: the add-on logs `'CyclesLightSettings' object has no attribute 'cast_shadow'` as a warning, and the render itself reports no error. Set the flag to False and use the LuxCore light settings (`light.luxcore.light_unit`, `gain`, `rgb_gain` and so on). The world's `scene.world.luxcore.use_cycles_settings` worked. After a render, read the add-on's warnings to catch dropped lights and missing node trees:
+3. **Lights.** On Blender 5.2.1, a light with `light.luxcore.use_cycles_settings` True fails to export and is left out of the render: the add-on logs `'CyclesLightSettings' object has no attribute 'cast_shadow'` as a warning, and the render itself reports no error. Set the flag to False and use the LuxCore light settings (`light.luxcore.light_unit`, `gain`, `rgb_gain` and so on). The world's `scene.world.luxcore.use_cycles_settings` worked. Spot lights ignore `shadow_soft_size` (warning `Size (soft shadows) not supported by LuxCore spotlights`), so their shadows are sharper than in Cycles. After a render, read the add-on's warnings to catch dropped lights and missing node trees:
 
    ```python
    import sys
