@@ -67,7 +67,8 @@ If a file is only on the agent's machine, transfer it first with `scp`, a shared
 Python sent with `exec` runs on Blender's main thread. While it runs, a GUI Blender's interface and all other requests wait. Operations that also freeze the interface when a person runs them from the menus (applying heavy modifiers, large imports, saving big files, initializing a rigid body world) freeze it the same way through `blc`. What you must avoid is doing worse than the UI:
 
 1. **Measure first.** Try the work at a small scale (a few frames, a low-poly proxy, one object) and time it before running it in full.
-2. **Use Blender's background jobs where the UI has one**, instead of a Python loop such as stepping `scene.frame_set` through a simulation. A job runs off the main thread; it may lock the interface, but `blc` still answers short calls. The table, checked against Blender 5.2.1, shows only how to start each job in a GUI instance: set up the scene, the active or selected objects and the operator's settings first, and check the operator's `.poll()`.
+2. **Keep per-vertex work out of Python loops.** Reading or transforming mesh data element by element in Python takes tenths of a second per 100,000 vertices; repeated for every object and every step, it blocks a GUI Blender for minutes. Read whole arrays with `foreach_get` into NumPy, or use functions implemented in C, such as `bmesh` operators, `bm.transform(matrix)` and `mathutils.bvhtree.BVHTree.FromBMesh`. Narrow the work first with a cheap test, such as bounding boxes or a low-poly proxy, and run the expensive step only where it is needed. Work that stays heavy goes to a background instance (step 6).
+3. **Use Blender's background jobs where the UI has one**, instead of a Python loop such as stepping `scene.frame_set` through a simulation. A job runs off the main thread; it may lock the interface, but `blc` still answers short calls. The table, checked against Blender 5.2.1, shows only how to start each job in a GUI instance: set up the scene, the active or selected objects and the operator's settings first, and check the operator's `.poll()`.
 
    | Work | Start it with | Finished when |
    |---|---|---|
@@ -79,9 +80,9 @@ Python sent with `exec` runs on Blender's main thread. While it runs, a GUI Blen
    | Alembic export | `bpy.ops.wm.alembic_export('EXEC_DEFAULT', filepath=..., as_background_job=True)` to a new path | the interface has locked and unlocked again, and the file opens with the last frame present |
 
    Starting a job returns soon (`RUNNING_MODAL` or `FINISHED`) after some preparation on the main thread, which means it was submitted, not that it finished. Check with separate short `blc exec` calls a few seconds apart, and verify the output. A first "not running" or "unlocked" reading can mean the job has not started yet. The interface lock is global: it says some job holds it, not which one. EEVEE cannot bake textures. Through `blc`, OBJ export, USD export and saving a `.blend` run synchronously.
-3. **While a job runs, send only short read-only calls.** Do not change the scene. The job reads and writes the same scene data on another thread, and `blc` code runs from a timer that the interface lock does not stop. Blender documents that data must not be modified from timers while the interface is locked, because the job may conflict with it or crash. One scene edit sent during a rigid body bake left Blender unresponsive.
-4. **Split work that has no job but can be divided** (per frame, per object) into several short `exec` calls that each return progress.
-5. **Use a separate background instance** for heavy work that can't be split, or that would block a GUI the user is working in: save the file, open it in the background instance, run the work there, then bring the result back. A background instance has no jobs: call the synchronous form (`EXEC_DEFAULT`; for Alembic leave out `as_background_job`) and give the call a long enough `--timeout`.
+4. **While a job runs, send only short read-only calls.** Do not change the scene. The job reads and writes the same scene data on another thread, and `blc` code runs from a timer that the interface lock does not stop. Blender documents that data must not be modified from timers while the interface is locked, because the job may conflict with it or crash. One scene edit sent during a rigid body bake left Blender unresponsive.
+5. **Split work that has no job but can be divided** (per frame, per object) into several short `exec` calls that each return progress.
+6. **Use a separate background instance** for heavy work that can't be split, or that would block a GUI the user is working in: save the file, open it in the background instance, run the work there, then bring the result back. A background instance has no jobs: call the synchronous form (`EXEC_DEFAULT`; for Alembic leave out `as_background_job`) and give the call a long enough `--timeout`.
 
 `blc` cannot cancel a job. Some jobs, such as renders and texture bakes, can be cancelled by the user in Blender (Esc or the cancel button in the status bar); for others, wait for them to finish.
 
@@ -95,6 +96,8 @@ blc see --max-size 1600 -o shot.png
 ```
 
 Prints the absolute path, width, height and bytes of the PNG. Read-only: does not change camera, frame or selection. Not available on a background (headless) instance — use `render` there.
+
+The screenshot shows whatever covers the window. Blender started without a file shows its splash screen over the middle of the viewport, so objects near the origin look missing. When you start a GUI Blender yourself, put the `.blend` path at the end of the command line (or of the instance's `launch` command); Blender then opens it without the splash screen. Turning off the splash screen permanently (`preferences.view.show_splash`) changes the user's preferences, so ask first. Before concluding from a screenshot that something is missing, check that no dialog or popup covers it.
 
 ## Render: `blc render`
 
@@ -125,7 +128,7 @@ EOF
 
 Ids are case-sensitive. Each engine keeps its settings in its own group: Cycles in `scene.cycles`, EEVEE in `scene.eevee`, Workbench in `scene.display` (`render_aa`, and `shading.light`, `shading.color_type`), and add-on engines in a group they register on the scene. Settings changed with `exec` stay in the scene; only `blc render` overrides are restored afterwards.
 
-Reference for settings checked on a real Blender: [Cycles](engines/cycles.md), [EEVEE](engines/eevee.md), [LuxCore](engines/luxcore.md) (add-on; set a halt condition before rendering or it never stops). For any other engine or version, read the group's settings from Blender instead of guessing names:
+Reference for settings checked on a real Blender: [Cycles](engines/cycles.md), [EEVEE](engines/eevee.md), [LuxCore](engines/luxcore.md) (add-on; set a halt condition before rendering or it never stops, and route its `DENOISED` pass to the compositor output or `blc render` returns the noisy image). For any other engine or version, read the group's settings from Blender instead of guessing names:
 
 ```sh
 blc exec --stdin <<'EOF'
@@ -172,6 +175,15 @@ To experiment without touching the user's instances, give `blc` its own configur
 If Blender does not answer the exit request, `stop` returns `instance_unresponsive` (exit 4) with the `pid` blc recorded when it started the instance. Blender may only be busy and exit once it gets to the request. The pid is not verified: before ending it, check on the machine running Blender that it is still the Blender process for that instance, and ask the user first if they use that instance, since unsaved work is lost. Then end it (for example `taskkill /PID <pid> /F` on Windows or `kill <pid>` elsewhere) and run `blc stop NAME` again to clear the record. `--force` does not kill a hung process.
 
 `stop` checks `bpy.data.is_dirty`, which only notices changes that went through the undo stack. Edits made by scripts through `bpy.data` usually do **not** mark the file dirty. Save anything you need (`bpy.ops.wm.save_as_mainfile(filepath=...)`) before `stop`.
+
+`stop` refuses instances blc did not start (`not_started_by_blc`). To close one of those, for example a Blender you launched with your own command, ask Blender to quit from a timer, so that the reply reaches you before Blender exits:
+
+```sh
+blc exec -c 'import bpy; result["dirty"] = bpy.data.is_dirty; bpy.app.timers.register(lambda: bpy.ops.wm.quit_blender() and None, first_interval=0.5)'
+blc exec -c pass --timeout 5   # exit 3 once Blender has closed
+```
+
+Calling `quit_blender` directly in the code ends Blender before it replies, so blc reports the outcome as unknown. With unsaved changes, a GUI Blender asks whether to save instead of quitting; script edits that left `dirty` false are lost without a prompt, so save what you need first. Close only Blenders you started, or ask the user first.
 
 ## Diagnose
 
