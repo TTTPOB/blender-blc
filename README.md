@@ -74,6 +74,8 @@ then point an instance at `127.0.0.1:9876`. `blc` never sends local paths to Ble
 
 Order: `-i NAME` > `BLC_INSTANCE` > this session's `blc use NAME` > the only configured instance. Otherwise `blc` fails and lists the configured instances. `blc use` is per agent session (currently recognised via `DSH_SESSION_ID`); there is no global default.
 
+When DSH sets `DSH_SQLITE_BROKER`, state writes for `use`, `start`, and `stop` go through that Unix socket. Broker errors are reported without writing directly. Without it, writes are local. Reads are always local and read-only.
+
 ## Commands
 
 | Command | What it does |

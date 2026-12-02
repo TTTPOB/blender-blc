@@ -15,3 +15,4 @@
 | 2026-11-28 | [`exec` 的大结果也分块取回](2026-11-28-chunked-exec-results.md) |
 | 2026-11-28 | [长任务交给 Blender 自带的后台任务，不做通用异步机制](2026-11-28-long-work-uses-blender-jobs.md) |
 | 2026-11-28 | [实例无响应时，`stop` 报告 pid，由调用者结束进程](2026-11-28-unresponsive-stop.md) |
+| 2026-12-02 | [通过 DSH 代理写入 SQLite 状态](2026-12-02-sqlite-write-broker.md) |

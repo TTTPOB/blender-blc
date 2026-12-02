@@ -17,6 +17,8 @@ blc use NAME          # remembers NAME for this agent session only
 
 Or pass `-i NAME` before the subcommand (`blc -i bg exec -c ...`), or set `BLC_INSTANCE`. With exactly one configured instance, it is used automatically. Subagents do **not** inherit your `use` choice: when delegating, tell them the instance name.
 
+If DSH sets `DSH_SQLITE_BROKER`, session and start/stop records are written through that socket. Broker errors report the socket path; `blc` does not write directly on failure.
+
 Every JSON output has `instance` and `instance_source`; check them when it matters which Blender you touched.
 
 ## Output and exit codes
